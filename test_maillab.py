@@ -408,3 +408,17 @@ def test_send_without_dry_run_stops_with_exit_2(tmp_path: Path) -> None:
     assert len(result.stdout.splitlines()) == 1
     assert "Traceback" not in result.stderr
     assert not (tmp_path / "outbox" / "plan.json").exists()
+
+
+def test_unknown_command_stops_with_one_sentence_and_exit_2() -> None:
+    result = run_maillab(["sned", "issues/issue-01.md"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_no_command_stops_with_one_sentence_and_exit_2() -> None:
+    result = run_maillab([])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
