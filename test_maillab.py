@@ -1,5 +1,6 @@
 import subprocess
 from datetime import date
+from pathlib import Path
 
 import maillab
 
@@ -325,6 +326,24 @@ def test_run_date_before_the_file_works_the_same() -> None:
 
 def test_unknown_flag_stops_with_one_sentence_and_exit_2() -> None:
     result = run_maillab(["import", "data/new-signups.csv", "--strcit"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_unreadable_file_stops_with_one_sentence_and_exit_2(tmp_path: Path) -> None:
+    locked = tmp_path / "locked.csv"
+    locked.write_text(Path("data/new-signups.csv").read_text())
+    locked.chmod(0o000)  # no one may read it
+    result = run_maillab(["import", str(locked)])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_binary_file_stops_with_one_sentence_and_exit_2() -> None:
+    # data/binary.csv holds bytes that are not text
+    result = run_maillab(["import", "data/binary.csv"])
     assert result.returncode == 2
     assert len(result.stdout.splitlines()) == 1
     assert "Traceback" not in result.stderr
