@@ -3,3 +3,4 @@ from maillab.dates import next_send
 from maillab.subscribers import count_groups, count_since, count_total
 from maillab.issue import Issue, read_issue
 from maillab.subscribers import ColumnsError, ImportResult, Problem, Subscriber, SubscriberReport, check_subscriber, import_subscribers, read_subscribers
+from maillab.mailer import RefusedError, Sent, check_address, check_recipient, get_status, send_email

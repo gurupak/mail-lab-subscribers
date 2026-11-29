@@ -1,7 +1,10 @@
 import json
+import os
 import subprocess
 from datetime import date
 from pathlib import Path
+
+import httpx
 
 import maillab
 
@@ -466,4 +469,117 @@ def test_from_plan_that_is_not_json_stops_with_one_sentence_and_exit_2(tmp_path:
     result = run_maillab_in(tmp_path, ["send", "--from-plan", "--dry-run"])
     assert result.returncode == 2
     assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_localhost_address_is_allowed() -> None:
+    assert maillab.check_address("http://localhost:4000") == []
+
+
+def test_127_0_0_1_address_is_allowed() -> None:
+    assert maillab.check_address("http://127.0.0.1:4000") == []
+
+
+def test_resend_api_address_is_refused() -> None:
+    assert len(maillab.check_address("https://api.resend.com")) == 1
+
+
+def test_lookalike_localhost_address_is_refused() -> None:
+    assert len(maillab.check_address("http://localhost.evil.com")) == 1
+
+
+def test_resend_dev_and_example_com_recipients_are_allowed() -> None:
+    assert maillab.check_recipient("delivered@resend.dev") == []
+    assert maillab.check_recipient("ayesha.khan@example.com") == []
+
+
+def test_gmail_recipient_is_refused() -> None:
+    assert len(maillab.check_recipient("sara.ali@gmail.com")) == 1
+
+
+def test_lookalike_resend_dev_recipient_is_refused() -> None:
+    assert len(maillab.check_recipient("x@resend.dev.evil.io")) == 1
+
+
+def fake_resend(seen: list[httpx.Request]) -> httpx.Client:
+    # A client whose "server" is this function: it records each request and answers
+    # like the practice server. Nothing goes over the network.
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "POST":
+            return httpx.Response(200, json={"id": "fake-1"})
+        return httpx.Response(200, json={"id": "fake-1", "status": "delivered"})
+
+    return httpx.Client(transport=httpx.MockTransport(answer))
+
+
+def test_send_email_posts_from_to_subject_and_text_with_the_bearer_key() -> None:
+    seen: list[httpx.Request] = []
+    sent = maillab.send_email(fake_resend(seen), "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi Friend,")
+    assert len(seen) == 1
+    assert seen[0].method == "POST"
+    assert str(seen[0].url) == "http://localhost:4000/emails"
+    assert seen[0].headers["Authorization"] == "Bearer re_practice"
+    assert json.loads(seen[0].content) == {
+        "from": "onboarding@resend.dev",
+        "to": "delivered@resend.dev",
+        "subject": "Hello",
+        "text": "Hi Friend,",
+    }
+    assert sent.status_code == 200
+    assert sent.id == "fake-1"
+
+
+def test_send_email_refuses_a_non_localhost_address_without_a_request() -> None:
+    seen: list[httpx.Request] = []
+    refused = False
+    try:
+        maillab.send_email(fake_resend(seen), "https://api.resend.com", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+    except maillab.RefusedError:
+        refused = True
+    assert refused
+    assert len(seen) == 0
+
+
+def test_send_email_refuses_a_gmail_recipient_without_a_request() -> None:
+    seen: list[httpx.Request] = []
+    refused = False
+    try:
+        maillab.send_email(fake_resend(seen), "http://localhost:4000", "re_practice", "sara.ali@gmail.com", "Hello", "Hi")
+    except maillab.RefusedError:
+        refused = True
+    assert refused
+    assert len(seen) == 0
+
+
+def test_get_status_reads_the_email_back() -> None:
+    seen: list[httpx.Request] = []
+    status = maillab.get_status(fake_resend(seen), "http://localhost:4000", "re_practice", "fake-1")
+    assert status == "delivered"
+    assert seen[0].method == "GET"
+    assert str(seen[0].url) == "http://localhost:4000/emails/fake-1"
+    assert seen[0].headers["Authorization"] == "Bearer re_practice"
+
+
+def test_send_one_refuses_a_non_localhost_address() -> None:
+    # .invalid never resolves, so even a broken guard could not reach a real server.
+    env = dict(os.environ)
+    env["RESEND_API_URL"] = "https://api.resend.invalid"
+    result = subprocess.run(
+        ["uv", "run", "maillab", "send-one", "issues/issue-01.md", "--to", "delivered@resend.dev"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "api.resend.invalid" in result.stdout
+    assert "Traceback" not in result.stderr
+
+
+def test_send_one_refuses_a_gmail_recipient() -> None:
+    result = run_maillab(["send-one", "issues/issue-01.md", "--to", "sara.ali@gmail.com"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "sara.ali@gmail.com" in result.stdout
     assert "Traceback" not in result.stderr
