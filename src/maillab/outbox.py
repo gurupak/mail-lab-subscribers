@@ -29,9 +29,9 @@ class PlanReport:
     problems: list[str]  # every problem, as "entry N, field - message"
 
 
-def fill(text: str, subscriber: Subscriber) -> str:
-    # Every placeholder an issue may use, filled for one subscriber.
-    text = text.replace("{{first_name}}", subscriber.first_name)
+def fill(text: str, first_name: str) -> str:
+    # Every placeholder an issue may use, filled for one reader.
+    text = text.replace("{{first_name}}", first_name)
     text = text.replace("{{company_address}}", COMPANY_ADDRESS)
     text = text.replace("{{unsubscribe_url}}", UNSUBSCRIBE_URL)
     return text
@@ -42,7 +42,7 @@ def make_plan(issue: Issue, subscribers: list[Subscriber], run_date: date) -> Pl
     entries: list[Entry] = []
     for subscriber in subscribers:
         entries.append(
-            Entry(to=subscriber.email, subject=fill(subject, subscriber), text=fill(issue.body.strip(), subscriber))
+            Entry(to=subscriber.email, subject=fill(subject, subscriber.first_name), text=fill(issue.body.strip(), subscriber.first_name))
         )
     return Plan(run_date=run_date, entries=entries)
 
