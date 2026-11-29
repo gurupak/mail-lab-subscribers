@@ -730,3 +730,23 @@ def test_a_500_answer_says_the_server_broke_and_is_not_retried() -> None:
     assert post_status_error(seen, 500, answer) == expected
     assert len(seen) == 1
     assert get_status_error(500, answer) == expected
+
+
+def test_the_real_service_is_never_asked_so_it_can_never_answer_401() -> None:
+    # This fake would answer 401 like the real service with a practice key, if it were ever asked.
+    seen: list[httpx.Request] = []
+    answer = {"message": "API key is invalid"}
+    client = fake_resend(seen, get_answer=answer, post_status=401, post_answer=answer, get_status=401)
+    post_refused = False
+    get_refused = False
+    try:
+        maillab.send_email(client, "https://api.resend.com", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+    except maillab.RefusedError:
+        post_refused = True
+    try:
+        maillab.get_email(client, "https://api.resend.com", "re_practice", "fake-1")
+    except maillab.RefusedError:
+        get_refused = True
+    assert post_refused
+    assert get_refused
+    assert len(seen) == 0
