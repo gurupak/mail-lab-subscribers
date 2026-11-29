@@ -15,6 +15,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - One module per job, in `src/maillab`: `subscribers`, `dates`, `issue`, `checks`, `commands`.
 - Only the `commands` module prints.
 - A text's length is what Python's `len()` counts, not what a reader sees. An emoji like 👍🏽 counts as 2.
+- Every function has type hints, and pyright must be clean (`uv run pyright`).
 - When we learn a new rule in a session, propose it for AGENTS.md. I decide.
 
 ## Behaviors first
