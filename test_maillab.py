@@ -163,24 +163,51 @@ def test_full_name_is_first_then_last() -> None:
     assert ayesha.full_name() == "Ayesha Khan"
 
 
-def test_import_accepts_maria_sara_tom_ines() -> None:
+def test_import_accepts_maria_ines() -> None:
     accepted: list[str] = []
-    for result in maillab.import_subscribers("data/new-signups.csv"):
+    for result in maillab.import_subscribers("data/new-signups.csv", date.fromisoformat("2026-11-20")):
         if result.subscriber is not None:
             accepted.append(result.first_name)
-    assert accepted == ["Maria", "Sara", "Tom", "Ines"]
+    assert accepted == ["Maria", "Ines"]
 
 
-def test_import_rejects_omar_lena_kofi_hana() -> None:
+def test_import_rejects_omar_lena_kofi_hana_sara_tom() -> None:
     rejected: list[str] = []
-    for result in maillab.import_subscribers("data/new-signups.csv"):
+    for result in maillab.import_subscribers("data/new-signups.csv", date.fromisoformat("2026-11-20")):
         if result.subscriber is None:
             rejected.append(result.first_name)
-    assert rejected == ["Omar", "Lena", "Kofi", "Hana"]
+    assert rejected == ["Omar", "Lena", "Kofi", "Hana", "Sara", "Tom"]
 
 
 def test_mixed_case_email_is_accepted_in_lowercase() -> None:
     # data/mixed-case-signups.csv has Maria's email as Maria.Lopez@EXAMPLE.COM
-    subscriber = maillab.import_subscribers("data/mixed-case-signups.csv")[0].subscriber
+    subscriber = maillab.import_subscribers("data/mixed-case-signups.csv", date.fromisoformat("2026-11-20"))[0].subscriber
     assert subscriber is not None
     assert subscriber.email == "maria.lopez@example.com"
+
+
+def test_email_not_at_example_com_is_rejected() -> None:
+    reasons: dict[str, str] = {}
+    for result in maillab.import_subscribers("data/new-signups.csv", date.fromisoformat("2026-11-20")):
+        reasons[result.first_name] = result.reason
+    assert reasons["Sara"] == "email - must be at @example.com"
+
+
+def test_joined_after_the_run_date_is_rejected() -> None:
+    reasons: dict[str, str] = {}
+    for result in maillab.import_subscribers("data/new-signups.csv", date.fromisoformat("2026-11-20")):
+        reasons[result.first_name] = result.reason
+    assert reasons["Tom"] == "joined_on - is after the run date"
+
+
+def test_joined_on_the_run_date_is_accepted() -> None:
+    row = {
+        "first_name": "Maria",
+        "last_name": "Lopez",
+        "email": "maria.lopez@example.com",
+        "group": "tea-curious",
+        "joined_on": "2026-11-20",
+        "consent": "waitlist form",
+    }
+    subscriber = maillab.Subscriber.model_validate(row)
+    assert maillab.check_subscriber(subscriber, date.fromisoformat("2026-11-20")) == []

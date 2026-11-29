@@ -54,7 +54,11 @@ class ImportResult:
     reason: str  # "" when the row is accepted
 
 
-def import_subscribers(path: str) -> list[ImportResult]:
+def check_subscriber(subscriber: Subscriber, run_date: date) -> list[str]:
+    return ["not written yet"]  # stub
+
+
+def import_subscribers(path: str, run_date: date) -> list[ImportResult]:
     results: list[ImportResult] = []
     for row in read_rows(path):
         try:

@@ -42,7 +42,7 @@ def main() -> None:
                     print(problem)
                 sys.exit(1)
         elif command == "import":
-            for result in import_subscribers(sys.argv[2]):
+            for result in import_subscribers(sys.argv[2], run_date):
                 if result.subscriber is not None:
                     print(result.first_name + ": accepted")
                 else:
