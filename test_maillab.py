@@ -291,3 +291,18 @@ def test_folder_instead_of_a_file_stops_with_one_sentence_and_exit_2() -> None:
     assert result.returncode == 2
     assert len(result.stdout.splitlines()) == 1
     assert "Traceback" not in result.stderr
+
+
+def test_strict_import_stops_at_the_first_problem() -> None:
+    result = run_maillab(["import", "data/new-signups.csv", "--run-date", "2026-11-20", "--strict"])
+    lines = result.stdout.splitlines()
+    assert result.returncode == 1
+    assert len(lines) == 2
+    assert lines[0].startswith("row 2, Maria: accepted")
+    assert lines[1].startswith("row 3, Omar: rejected")
+
+
+def test_strict_import_of_a_clean_file_exits_0() -> None:
+    result = run_maillab(["import", "data/mixed-case-signups.csv", "--run-date", "2026-11-20", "--strict"])
+    assert result.returncode == 0
+    assert len(result.stdout.splitlines()) == 1
