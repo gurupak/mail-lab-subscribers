@@ -20,6 +20,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Fix only what means the same thing (like letter case in an email). Reject anything that needs a guess.
 - Rules that need outside information, like the run date, go in a check function, not the model.
 - Report every problem with its row. No traceback for a user's mistake.
+- Catch only errors a user can cause. Let our own bugs crash with a traceback.
 - A text's length is what Python's `len()` counts, not what a reader sees. An emoji like 👍🏽 counts as 2.
 - Every function has type hints, and pyright must be clean (`uv run pyright`).
 - When we learn a new rule in a session, propose it for AGENTS.md. I decide.
