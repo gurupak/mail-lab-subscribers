@@ -24,7 +24,8 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Rules that need outside information, like the run date, go in a check function, not the model.
 - Report every problem with its row. No traceback for a user's mistake.
 - Catch only errors a user can cause. Let our own bugs crash with a traceback.
-- Handle each status on purpose. Never retry a 4xx.
+- Handle each status on purpose. Never retry a 4xx, except 429. Retry a 500, a 429 and no answer, up to 3 tries in all.
+- Every send carries an Idempotency-Key, the same on every try, so a retry never sends twice.
 - Check the status before reading the body. An error answer may not be JSON.
 - Send with a limit on how many at once.
 - Send with httpx, not the resend SDK. Why: the SDK reads the address from the environment when it is imported and keeps it in one shared setting, so the guard and the request can use different addresses. It hides the success status code, and it reports "no answer" as code 500, the same as a real crash. Tests also need a fake client set for the whole SDK, where httpx takes one client per call. Anything we want from the SDK, like an Idempotency-Key header, httpx can send too.
