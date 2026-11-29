@@ -263,3 +263,31 @@ def test_import_with_problems_prints_every_row_and_exits_1() -> None:
 def test_import_of_a_clean_file_exits_0() -> None:
     result = run_maillab(["import", "data/mixed-case-signups.csv", "--run-date", "2026-11-20"])
     assert result.returncode == 0
+
+
+def test_impossible_run_date_stops_with_one_sentence_and_exit_2() -> None:
+    result = run_maillab(["next-send", "--run-date", "2026-02-30"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_since_days_that_is_not_a_number_stops_with_one_sentence_and_exit_2() -> None:
+    result = run_maillab(["subscribers", "--since-days", "abc"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_flag_without_a_value_stops_with_one_sentence_and_exit_2() -> None:
+    result = run_maillab(["next-send", "--run-date"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_folder_instead_of_a_file_stops_with_one_sentence_and_exit_2() -> None:
+    result = run_maillab(["import", "data"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
