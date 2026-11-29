@@ -16,6 +16,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Only the `commands` module prints.
 - Pass `Subscriber` and `Issue` objects around, never raw rows or raw text.
 - Data from outside goes through the model before any code uses it.
+- A file we wrote is outside data once it's on disk. Read it back through the model.
 - The model checks that data has the right shape. Rules about meaning, like only @example.com addresses or no future dates, need their own checks and tests.
 - Fix only what means the same thing (like letter case in an email). Reject anything that needs a guess.
 - Rules that need outside information, like the run date, go in a check function, not the model.
