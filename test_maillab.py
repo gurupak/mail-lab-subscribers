@@ -34,38 +34,37 @@ def test_next_send_in_december_moves_into_next_year() -> None:
 
 def test_short_subject_has_no_problems() -> None:
     text = "Subject: The Steep Club opens Monday\nPreview: Your monthly tea box.\n"
-    assert maillab.check_subject(text) == []
+    assert maillab.check_subject(maillab.Issue(text)) == []
 
 
 def test_subject_of_50_characters_has_no_problems() -> None:
     text = "Subject: Your Steep Club box ships on Monday with new teas.\nPreview: Your monthly tea box.\n"
-    assert maillab.check_subject(text) == []
+    assert maillab.check_subject(maillab.Issue(text)) == []
 
 
 def test_subject_of_51_characters_is_too_long() -> None:
     text = "Subject: Your Steep Club box ships on Monday with fresh teas\nPreview: Your monthly tea box.\n"
-    assert maillab.check_subject(text) == ["subject is too long"]
+    assert maillab.check_subject(maillab.Issue(text)) == ["subject is too long"]
 
 
 def test_empty_subject_is_empty() -> None:
     text = "Subject:\nPreview: Your monthly tea box.\n"
-    assert maillab.check_subject(text) == ["subject is empty"]
+    assert maillab.check_subject(maillab.Issue(text)) == ["subject is empty"]
 
 
 def test_subject_of_only_spaces_is_empty() -> None:
     text = "Subject:     \nPreview: Your monthly tea box.\n"
-    assert maillab.check_subject(text) == ["subject is empty"]
+    assert maillab.check_subject(maillab.Issue(text)) == ["subject is empty"]
 
 
 def test_no_subject_line_is_missing() -> None:
     text = "Preview: Your monthly tea box.\n\nHi {{first_name}},\n"
-    assert maillab.check_subject(text) == ["subject is missing"]
+    assert maillab.check_subject(maillab.Issue(text)) == ["subject is missing"]
 
 
 def test_issue_01_has_no_problems() -> None:
-    with open("issues/issue-01.md") as file:
-        text = file.read()
-    assert maillab.check_issue(text) == []
+    issue = maillab.read_issue("issues/issue-01.md")
+    assert maillab.check_issue(issue) == []
 
 
 def test_preview_of_91_characters_is_too_long() -> None:
@@ -83,7 +82,7 @@ def test_preview_of_91_characters_is_too_long() -> None:
         + "You're getting this because you joined the PROCARMA waitlist.\n"
         + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
     )
-    assert maillab.check_issue(text) == ["preview is too long"]
+    assert maillab.check_issue(maillab.Issue(text)) == ["preview is too long"]
 
 
 def test_greeting_without_first_name_is_a_problem() -> None:
@@ -101,7 +100,7 @@ def test_greeting_without_first_name_is_a_problem() -> None:
         + "You're getting this because you joined the PROCARMA waitlist.\n"
         + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
     )
-    assert maillab.check_issue(text) == ["greeting has no {{first_name}}"]
+    assert maillab.check_issue(maillab.Issue(text)) == ["greeting has no {{first_name}}"]
 
 
 def test_two_links_is_a_problem_even_with_http() -> None:
@@ -121,7 +120,7 @@ def test_two_links_is_a_problem_even_with_http() -> None:
         + "You're getting this because you joined the PROCARMA waitlist.\n"
         + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
     )
-    assert maillab.check_issue(text) == ["more than one link"]
+    assert maillab.check_issue(maillab.Issue(text)) == ["more than one link"]
 
 
 def test_no_greeting_and_no_footer_are_two_problems() -> None:
@@ -134,13 +133,13 @@ def test_no_greeting_and_no_footer_are_two_problems() -> None:
         + "Steep well,\n"
         + "The PROCARMA team\n"
     )
-    assert maillab.check_issue(text) == ["greeting has no {{first_name}}", "footer is missing"]
+    assert maillab.check_issue(maillab.Issue(text)) == ["greeting has no {{first_name}}", "footer is missing"]
 
 
 def test_subject_length_is_what_len_counts() -> None:
     # Looks like 50 characters, but 👍🏽 is two pieces (thumbs up + skin tone), so len() counts 51.
     text = "Subject: 👍🏽 Thanks for joining PROCARMA Club. See you Monday\nPreview: Your monthly tea box.\n"
-    assert maillab.check_subject(text) == ["subject is too long"]
+    assert maillab.check_subject(maillab.Issue(text)) == ["subject is too long"]
 
 
 def test_issue_01_has_one_link() -> None:

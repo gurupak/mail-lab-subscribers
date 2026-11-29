@@ -1,44 +1,42 @@
-def check_subject(issue_text: str) -> list[str]:
-    lines = issue_text.splitlines()
-    if len(lines) == 0 or not lines[0].startswith("Subject:"):
+from maillab.issue import Issue
+
+
+def check_subject(issue: Issue) -> list[str]:
+    if issue.subject is None:
         return ["subject is missing"]
-    subject = lines[0][8:].strip()
-    if subject == "":
+    if issue.subject == "":
         return ["subject is empty"]
-    if len(subject) > 50:
+    if len(issue.subject) > 50:
         return ["subject is too long"]
     return []
 
 
-def check_preview(issue_text: str) -> list[str]:
-    lines = issue_text.splitlines()
-    if len(lines) < 2 or not lines[1].startswith("Preview:"):
+def check_preview(issue: Issue) -> list[str]:
+    if issue.preview is None:
         return ["preview is missing"]
-    preview = lines[1][8:].strip()
-    if preview == "":
+    if issue.preview == "":
         return ["preview is empty"]
-    if len(preview) > 90:
+    if len(issue.preview) > 90:
         return ["preview is too long"]
     return []
 
 
-def check_greeting(issue_text: str) -> list[str]:
-    if "{{first_name}}" in issue_text:
+def check_greeting(issue: Issue) -> list[str]:
+    if "{{first_name}}" in issue.body:
         return []
     return ["greeting has no {{first_name}}"]
 
 
-def check_link(issue_text: str) -> list[str]:
-    links = issue_text.count("](http")
-    if links == 0:
+def check_link(issue: Issue) -> list[str]:
+    if len(issue.links) == 0:
         return ["link is missing"]
-    if links > 1:
+    if len(issue.links) > 1:
         return ["more than one link"]
     return []
 
 
-def check_footer(issue_text: str) -> list[str]:
-    lines = issue_text.strip().splitlines()
+def check_footer(issue: Issue) -> list[str]:
+    lines = issue.body.strip().splitlines()
     if len(lines) < 2:
         return ["footer is missing"]
     reason = lines[len(lines) - 2]
@@ -48,11 +46,11 @@ def check_footer(issue_text: str) -> list[str]:
     return ["footer is missing"]
 
 
-def check_issue(issue_text: str) -> list[str]:
+def check_issue(issue: Issue) -> list[str]:
     return (
-        check_subject(issue_text)
-        + check_preview(issue_text)
-        + check_greeting(issue_text)
-        + check_link(issue_text)
-        + check_footer(issue_text)
+        check_subject(issue)
+        + check_preview(issue)
+        + check_greeting(issue)
+        + check_link(issue)
+        + check_footer(issue)
     )

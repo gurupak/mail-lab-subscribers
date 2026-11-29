@@ -33,8 +33,8 @@ def main() -> None:
             print("Run date:", run_date)
             print("Next send:", next_send(run_date))
         elif command == "check":
-            text = read_issue(sys.argv[2]).text
-            problems = check_issue(text)
+            issue = read_issue(sys.argv[2])
+            problems = check_issue(issue)
             if len(problems) == 0:
                 print("OK")
             else:
