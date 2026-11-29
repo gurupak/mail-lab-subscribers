@@ -65,9 +65,10 @@ def main() -> None:
                 words.append(sys.argv[i])
                 i = i + 1
 
+        path = "data/subscribers.csv"  # the file this command reads; check and import use the one given
         try:
             if command == "subscribers":
-                report = read_subscribers("data/subscribers.csv", run_date, strict)
+                report = read_subscribers(path, run_date, strict)
                 if strict and len(report.problems) > 0:
                     # Don't print counts from a half-read file.
                     for problem in report.problems:
@@ -88,7 +89,8 @@ def main() -> None:
                 print("Run date:", run_date)
                 print("Next send:", next_send(run_date))
             elif command == "check":
-                issue = read_issue(file_argument(command, words))
+                path = file_argument(command, words)
+                issue = read_issue(path)
                 problems = check_issue(issue)
                 if len(problems) == 0:
                     print("OK")
@@ -98,7 +100,8 @@ def main() -> None:
                     sys.exit(1)
             elif command == "import":
                 any_rejected = False
-                for result in import_subscribers(file_argument(command, words), run_date, strict):
+                path = file_argument(command, words)
+                for result in import_subscribers(path, run_date, strict):
                     if result.subscriber is not None:
                         print("row " + str(result.row) + ", " + result.first_name + ": accepted")
                     else:
@@ -111,6 +114,12 @@ def main() -> None:
             sys.exit(2)
         except IsADirectoryError as error:
             print(str(error.filename) + " is a folder, not a file. Give the path to a file inside it.")
+            sys.exit(2)
+        except PermissionError as error:
+            print("Can't read " + str(error.filename) + ": you don't have permission to open it.")
+            sys.exit(2)
+        except UnicodeDecodeError:
+            print(path + " is not a text file. Give a CSV or text file.")
             sys.exit(2)
         except ColumnsError as error:
             print(error)
