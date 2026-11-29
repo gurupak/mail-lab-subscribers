@@ -18,6 +18,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Data from outside goes through the model before any code uses it.
 - The model checks that data has the right shape. Rules about meaning, like only @example.com addresses or no future dates, need their own checks and tests.
 - Fix only what means the same thing (like letter case in an email). Reject anything that needs a guess.
+- Rules that need outside information, like the run date, go in a check function, not the model.
 - A text's length is what Python's `len()` counts, not what a reader sees. An emoji like 👍🏽 counts as 2.
 - Every function has type hints, and pyright must be clean (`uv run pyright`).
 - When we learn a new rule in a session, propose it for AGENTS.md. I decide.
