@@ -1,8 +1,14 @@
+import subprocess
 from datetime import date
 
 import maillab
 
 path = "data/subscribers.csv"
+
+
+def run_maillab(words: list[str]) -> subprocess.CompletedProcess[str]:
+    # Runs "uv run maillab ..." like you do in the terminal, and keeps what it printed.
+    return subprocess.run(["uv", "run", "maillab"] + words, capture_output=True, text=True)
 
 
 def test_total_counts_every_subscriber() -> None:
@@ -231,3 +237,29 @@ def test_problem_has_its_row_and_field() -> None:
     report = maillab.read_subscribers("data/new-signups.csv", date.fromisoformat("2026-11-20"))
     assert report.problems[0].row == 3
     assert report.problems[0].field == "email"
+
+
+def test_import_with_no_file_stops_with_one_sentence_and_exit_2() -> None:
+    result = run_maillab(["import", "data/no-such-file.csv"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_import_with_wrong_columns_stops_with_one_sentence_and_exit_2() -> None:
+    # data/wrong-columns.csv starts with "name,email"
+    result = run_maillab(["import", "data/wrong-columns.csv"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_import_with_problems_prints_every_row_and_exits_1() -> None:
+    result = run_maillab(["import", "data/new-signups.csv", "--run-date", "2026-11-20"])
+    assert result.returncode == 1
+    assert len(result.stdout.splitlines()) == 8
+
+
+def test_import_of_a_clean_file_exits_0() -> None:
+    result = run_maillab(["import", "data/mixed-case-signups.csv", "--run-date", "2026-11-20"])
+    assert result.returncode == 0
