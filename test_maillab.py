@@ -180,12 +180,7 @@ def test_import_rejects_omar_lena_kofi_hana() -> None:
 
 
 def test_mixed_case_email_is_accepted_in_lowercase() -> None:
-    row = {
-        "first_name": "Maria",
-        "last_name": "Lopez",
-        "email": "Maria.Lopez@EXAMPLE.COM",
-        "group": "tea-curious",
-        "joined_on": "2026-11-02",
-        "consent": "waitlist form",
-    }
-    assert maillab.Subscriber.model_validate(row).email == "maria.lopez@example.com"
+    # data/mixed-case-signups.csv has Maria's email as Maria.Lopez@EXAMPLE.COM
+    subscriber = maillab.import_subscribers("data/mixed-case-signups.csv")[0].subscriber
+    assert subscriber is not None
+    assert subscriber.email == "maria.lopez@example.com"
