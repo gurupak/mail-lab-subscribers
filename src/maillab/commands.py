@@ -4,7 +4,7 @@ from datetime import date
 from maillab.checks import check_issue
 from maillab.dates import next_send
 from maillab.issue import read_issue
-from maillab.subscribers import count_groups, count_since, count_total
+from maillab.subscribers import count_groups, count_since, count_total, import_subscribers
 
 
 def main() -> None:
@@ -41,6 +41,12 @@ def main() -> None:
                 for problem in problems:
                     print(problem)
                 sys.exit(1)
+        elif command == "import":
+            for result in import_subscribers(sys.argv[2]):
+                if result.subscriber is not None:
+                    print(result.first_name + ": accepted")
+                else:
+                    print(result.first_name + ": rejected, " + result.reason)
 
 
 if __name__ == "__main__":

@@ -1,39 +1,49 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field, ValidationError
 
 
-@dataclass
-class Subscriber:
+class Subscriber(BaseModel):
     first_name: str
     last_name: str
-    email: str
-    group: str
+    email: EmailStr
+    group: Literal["tea-curious", "gift-buyers", "daily-drinkers"]
     joined_on: date
-    consent: str
+    consent: str = Field(min_length=1)
 
     def full_name(self) -> str:
         return self.first_name + " " + self.last_name
 
 
-def read_subscribers(path: str) -> list[Subscriber]:
+def read_rows(path: str) -> list[dict[str, str]]:
+    # The only place that sees raw rows. Every row goes through Subscriber before use.
     with open(path) as file:
         text = file.read()
     lines = text.splitlines()
     header = lines[0]
-    subscribers: list[Subscriber] = []
+    rows: list[dict[str, str]] = []
     for line in lines:
         if line != header:
             cells = line.split(",")
-            subscribers.append(
-                Subscriber(
-                    first_name=cells[0],
-                    last_name=cells[1],
-                    email=cells[2],
-                    group=cells[3],
-                    joined_on=date.fromisoformat(cells[4]),
-                    consent=cells[5],
-                )
+            rows.append(
+                {
+                    "first_name": cells[0],
+                    "last_name": cells[1],
+                    "email": cells[2],
+                    "group": cells[3],
+                    "joined_on": cells[4],
+                    "consent": cells[5],
+                }
             )
+    return rows
+
+
+def read_subscribers(path: str) -> list[Subscriber]:
+    subscribers: list[Subscriber] = []
+    for row in read_rows(path):
+        subscribers.append(Subscriber.model_validate(row))
     return subscribers
 
 
@@ -45,7 +55,17 @@ class ImportResult:
 
 
 def import_subscribers(path: str) -> list[ImportResult]:
-    return []  # stub: not written yet
+    results: list[ImportResult] = []
+    for row in read_rows(path):
+        try:
+            subscriber = Subscriber.model_validate(row)
+            results.append(ImportResult(first_name=row["first_name"], subscriber=subscriber, reason=""))
+        except ValidationError as error:
+            reasons: list[str] = []
+            for problem in error.errors():
+                reasons.append(str(problem["loc"][0]) + " - " + problem["msg"])
+            results.append(ImportResult(first_name=row["first_name"], subscriber=None, reason="; ".join(reasons)))
+    return results
 
 
 def count_total(path: str) -> int:
