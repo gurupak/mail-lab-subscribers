@@ -26,6 +26,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Catch only errors a user can cause. Let our own bugs crash with a traceback.
 - Handle each status on purpose. Never retry a 4xx.
 - Check the status before reading the body. An error answer may not be JSON.
+- Send with a limit on how many at once.
 - A text's length is what Python's `len()` counts, not what a reader sees. An emoji like 👍🏽 counts as 2.
 - Every function has type hints, and pyright must be clean (`uv run pyright`).
 - When we learn a new rule in a session, propose it for AGENTS.md. I decide.
