@@ -6,11 +6,13 @@ path = "data/subscribers.csv"
 
 
 def test_total_counts_every_subscriber() -> None:
-    assert maillab.count_total(path) == 24
+    good = maillab.read_subscribers(path, date.fromisoformat("2026-11-20")).subscribers
+    assert maillab.count_total(good) == 24
 
 
 def test_each_group_has_eight_subscribers() -> None:
-    groups = maillab.count_groups(path)
+    good = maillab.read_subscribers(path, date.fromisoformat("2026-11-20")).subscribers
+    groups = maillab.count_groups(good)
     assert groups.get("tea-curious", 0) == 8
     assert groups.get("gift-buyers", 0) == 8
     assert groups.get("daily-drinkers", 0) == 8
@@ -19,7 +21,8 @@ def test_each_group_has_eight_subscribers() -> None:
 def test_last_30_days_includes_the_30th_day_back() -> None:
     # 7 includes 2026-10-21 (exactly 30 days back) and leaves out 2026-10-20.
     run_date = date.fromisoformat("2026-11-20")
-    assert maillab.count_since(path, run_date, 30) == 7
+    good = maillab.read_subscribers(path, run_date).subscribers
+    assert maillab.count_since(good, run_date, 30) == 7
 
 
 def test_next_send_is_first_monday_of_next_month() -> None:
@@ -159,7 +162,7 @@ def test_personalize_leaves_unsubscribe_url() -> None:
 
 
 def test_full_name_is_first_then_last() -> None:
-    ayesha = maillab.read_subscribers(path)[0]
+    ayesha = maillab.read_subscribers(path, date.fromisoformat("2026-11-20")).subscribers[0]
     assert ayesha.full_name() == "Ayesha Khan"
 
 
@@ -211,3 +214,20 @@ def test_joined_on_the_run_date_is_accepted() -> None:
     }
     subscriber = maillab.Subscriber.model_validate(row)
     assert maillab.check_subscriber(subscriber, date.fromisoformat("2026-11-20")) == []
+
+
+def test_new_signups_gives_2_good_subscribers() -> None:
+    report = maillab.read_subscribers("data/new-signups.csv", date.fromisoformat("2026-11-20"))
+    assert len(report.subscribers) == 2
+
+
+def test_new_signups_gives_6_problems() -> None:
+    report = maillab.read_subscribers("data/new-signups.csv", date.fromisoformat("2026-11-20"))
+    assert len(report.problems) == 6
+
+
+def test_problem_has_its_row_and_field() -> None:
+    # Omar's empty email is on line 3 of the file (the header is line 1).
+    report = maillab.read_subscribers("data/new-signups.csv", date.fromisoformat("2026-11-20"))
+    assert report.problems[0].row == 3
+    assert report.problems[0].field == "email"

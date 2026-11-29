@@ -4,7 +4,7 @@ from datetime import date
 from maillab.checks import check_issue
 from maillab.dates import next_send
 from maillab.issue import read_issue
-from maillab.subscribers import count_groups, count_since, count_total, import_subscribers
+from maillab.subscribers import count_groups, count_since, count_total, import_subscribers, read_subscribers
 
 
 def main() -> None:
@@ -24,14 +24,14 @@ def main() -> None:
                 i = i + 1  # not a flag, like the file name after check or import
 
         if command == "subscribers":
-            path = "data/subscribers.csv"
-            print("Total:", count_total(path))
-            groups = count_groups(path)
+            report = read_subscribers("data/subscribers.csv", run_date)
+            print("Total:", count_total(report.subscribers))
+            groups = count_groups(report.subscribers)
             for group in sorted(groups):
                 print(group + ":", groups[group])
             if since_days > 0:
                 print("Run date:", run_date)
-                print("Joined in the last", since_days, "days:", count_since(path, run_date, since_days))
+                print("Joined in the last", since_days, "days:", count_since(report.subscribers, run_date, since_days))
         elif command == "next-send":
             print("Run date:", run_date)
             print("Next send:", next_send(run_date))

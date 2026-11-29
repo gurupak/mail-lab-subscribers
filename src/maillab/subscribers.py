@@ -40,11 +40,25 @@ def read_rows(path: str) -> list[dict[str, str]]:
     return rows
 
 
-def read_subscribers(path: str) -> list[Subscriber]:
+@dataclass
+class Problem:
+    row: int  # the line in the file: the header is line 1
+    field: str
+    message: str
+
+
+@dataclass
+class SubscriberReport:
+    subscribers: list[Subscriber]  # the good ones
+    problems: list[Problem]  # every problem, with its row and field
+
+
+def read_subscribers(path: str, run_date: date) -> SubscriberReport:
+    # stub: still stops at the first bad row, and collects no problems
     subscribers: list[Subscriber] = []
     for row in read_rows(path):
         subscribers.append(Subscriber.model_validate(row))
-    return subscribers
+    return SubscriberReport(subscribers=subscribers, problems=[])
 
 
 @dataclass
@@ -82,21 +96,21 @@ def import_subscribers(path: str, run_date: date) -> list[ImportResult]:
     return results
 
 
-def count_total(path: str) -> int:
-    return len(read_subscribers(path))
+def count_total(subscribers: list[Subscriber]) -> int:
+    return len(subscribers)
 
 
-def count_groups(path: str) -> dict[str, int]:
+def count_groups(subscribers: list[Subscriber]) -> dict[str, int]:
     groups: dict[str, int] = {}
-    for subscriber in read_subscribers(path):
+    for subscriber in subscribers:
         groups[subscriber.group] = groups.get(subscriber.group, 0) + 1
     return groups
 
 
-def count_since(path: str, run_date: date, days: int) -> int:
+def count_since(subscribers: list[Subscriber], run_date: date, days: int) -> int:
     start = run_date - timedelta(days=days)
     count = 0
-    for subscriber in read_subscribers(path):
+    for subscriber in subscribers:
         if start <= subscriber.joined_on and subscriber.joined_on <= run_date:
             count = count + 1
     return count
