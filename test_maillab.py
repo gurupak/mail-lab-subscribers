@@ -161,3 +161,19 @@ def test_personalize_leaves_unsubscribe_url() -> None:
 def test_full_name_is_first_then_last() -> None:
     ayesha = maillab.read_subscribers(path)[0]
     assert ayesha.full_name() == "Ayesha Khan"
+
+
+def test_import_accepts_maria_sara_tom_ines() -> None:
+    accepted: list[str] = []
+    for result in maillab.import_subscribers("data/new-signups.csv"):
+        if result.subscriber is not None:
+            accepted.append(result.first_name)
+    assert accepted == ["Maria", "Sara", "Tom", "Ines"]
+
+
+def test_import_rejects_omar_lena_kofi_hana() -> None:
+    rejected: list[str] = []
+    for result in maillab.import_subscribers("data/new-signups.csv"):
+        if result.subscriber is None:
+            rejected.append(result.first_name)
+    assert rejected == ["Omar", "Lena", "Kofi", "Hana"]

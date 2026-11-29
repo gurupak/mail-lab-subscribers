@@ -37,6 +37,17 @@ def read_subscribers(path: str) -> list[Subscriber]:
     return subscribers
 
 
+@dataclass
+class ImportResult:
+    first_name: str
+    subscriber: Subscriber | None  # None when the row is rejected
+    reason: str  # "" when the row is accepted
+
+
+def import_subscribers(path: str) -> list[ImportResult]:
+    return []  # stub: not written yet
+
+
 def count_total(path: str) -> int:
     return len(read_subscribers(path))
 
