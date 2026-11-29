@@ -16,9 +16,12 @@ def main() -> None:
         while i < len(sys.argv):
             if sys.argv[i] == "--since-days":
                 since_days = int(sys.argv[i + 1])
+                i = i + 2
             elif sys.argv[i] == "--run-date":
                 run_date = date.fromisoformat(sys.argv[i + 1])
-            i = i + 2
+                i = i + 2
+            else:
+                i = i + 1  # not a flag, like the file name after check or import
 
         if command == "subscribers":
             path = "data/subscribers.csv"

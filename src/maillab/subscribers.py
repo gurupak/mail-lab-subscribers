@@ -55,7 +55,13 @@ class ImportResult:
 
 
 def check_subscriber(subscriber: Subscriber, run_date: date) -> list[str]:
-    return ["not written yet"]  # stub
+    # Our own rules about meaning. The model has already checked the shape.
+    problems: list[str] = []
+    if not subscriber.email.endswith("@example.com"):
+        problems.append("email - must be at @example.com")
+    if subscriber.joined_on > run_date:
+        problems.append("joined_on - is after the run date")
+    return problems
 
 
 def import_subscribers(path: str, run_date: date) -> list[ImportResult]:
@@ -63,7 +69,11 @@ def import_subscribers(path: str, run_date: date) -> list[ImportResult]:
     for row in read_rows(path):
         try:
             subscriber = Subscriber.model_validate(row)
-            results.append(ImportResult(first_name=row["first_name"], subscriber=subscriber, reason=""))
+            problems = check_subscriber(subscriber, run_date)
+            if len(problems) == 0:
+                results.append(ImportResult(first_name=row["first_name"], subscriber=subscriber, reason=""))
+            else:
+                results.append(ImportResult(first_name=row["first_name"], subscriber=None, reason="; ".join(problems)))
         except ValidationError as error:
             reasons: list[str] = []
             for problem in error.errors():
