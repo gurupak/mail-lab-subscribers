@@ -156,3 +156,8 @@ def test_personalize_puts_first_name_in_place() -> None:
 def test_personalize_leaves_unsubscribe_url() -> None:
     text = maillab.read_issue("issues/issue-01.md").personalize("Ayesha")
     assert "Unsubscribe: {{unsubscribe_url}}" in text
+
+
+def test_full_name_is_first_then_last() -> None:
+    ayesha = maillab.read_subscribers(path)[0]
+    assert ayesha.full_name() == "Ayesha Khan"

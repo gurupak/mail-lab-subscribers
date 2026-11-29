@@ -11,6 +11,9 @@ class Subscriber:
     joined_on: date
     consent: str
 
+    def full_name(self) -> str:
+        return ""
+
 
 def read_subscribers(path: str) -> list[Subscriber]:
     with open(path) as file:
