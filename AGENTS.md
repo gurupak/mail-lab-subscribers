@@ -11,8 +11,9 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Never use a real person's email address. Use `@example.com` addresses, and `@resend.dev` for practice sends.
 - Commit and push after every step.
 - Never read today's date inside the logic. Pass the run date in. Only the command line may read today's date.
+- The key and the address come from the environment. Sending works only against localhost.
 - Command-line code goes under `if __name__ == "__main__":`, so importing the file (as the tests do) never runs it.
-- One module per job, in `src/maillab`: `subscribers`, `dates`, `issue`, `checks`, `outbox`, `commands`.
+- One module per job, in `src/maillab`: `subscribers`, `dates`, `issue`, `checks`, `outbox`, `mailer`, `commands`.
 - Only the `commands` module prints.
 - Pass `Subscriber` and `Issue` objects around, never raw rows or raw text.
 - Data from outside goes through the model before any code uses it.
