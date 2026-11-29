@@ -10,7 +10,7 @@ import httpx
 from maillab.checks import check_issue
 from maillab.dates import next_send
 from maillab.issue import Issue, read_issue
-from maillab.mailer import check_address, check_recipient, get_status, send_email
+from maillab.mailer import BadAnswerError, check_address, check_recipient, created_text, get_email, send_email
 from maillab.outbox import fill, make_plan, read_plan, write_plan
 from maillab.subscribers import (
     ColumnsError,
@@ -226,7 +226,13 @@ def run_send_one(options: Options, url: str, key: str) -> None:
         if sent.status_code >= 400:
             print("The server refused it: " + sent.message)
             sys.exit(1)
-        print("Email status:", get_status(client, url, key, sent.id))
+        try:
+            record = get_email(client, url, key, sent.id)
+        except BadAnswerError as error:
+            print(error)
+            sys.exit(1)
+        print("Email status:", record.status)
+        print("Created at:", created_text(record.created_at))
 
 
 def run(options: Options, url: str, key: str) -> None:

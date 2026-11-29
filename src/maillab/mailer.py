@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 FROM = "onboarding@resend.dev"
 LOCAL_HOSTS = ["localhost", "127.0.0.1"]
@@ -57,17 +57,26 @@ def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, 
     return Sent(status_code=response.status_code, id=str(body.get("id", "")), message=str(body.get("message", "")))
 
 
-def get_status(client: httpx.Client, url: str, key: str, email_id: str) -> str:
+def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailRecord:
+    # The server's answer is outside data: it goes through EmailRecord before anything uses it.
     refusals = check_address(url)
     if len(refusals) > 0:
         raise RefusedError(refusals[0])
     response = client.get(url + "/emails/" + email_id, headers={"Authorization": "Bearer " + key})
-    return str(response.json().get("status", "unknown"))
+    try:
+        return EmailRecord.model_validate(response.json())
+    except ValidationError as error:
+        problem = error.errors()[0]
+        field = "answer"
+        if len(problem["loc"]) > 0:
+            field = str(problem["loc"][0])
+        raise BadAnswerError("The server's answer has a bad " + field + ": " + problem["msg"] + ".")
 
 
-def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailRecord:
-    raise NotImplementedError("not written yet")  # stub
+def get_status(client: httpx.Client, url: str, key: str, email_id: str) -> str:
+    return get_email(client, url, key, email_id).status
 
 
 def created_text(created_at: datetime) -> str:
-    raise NotImplementedError("not written yet")  # stub
+    # 2026-11-29 21:56:43 UTC: no milliseconds.
+    return created_at.strftime("%Y-%m-%d %H:%M:%S %Z")
