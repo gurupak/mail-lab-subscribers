@@ -8,8 +8,9 @@ from pathlib import Path
 import httpx
 
 import maillab
+import maillab.commands
 
-path = "data/subscribers.csv"
+path ="data/subscribers.csv"
 
 
 def run_maillab(words: list[str]) -> subprocess.CompletedProcess[str]:
@@ -504,6 +505,7 @@ def test_lookalike_resend_dev_recipient_is_refused() -> None:
 
 GOOD_GET_ANSWER = {"id": "fake-1", "status": "delivered", "created_at": "2026-11-29T21:56:43.516Z"}
 GOOD_POST_ANSWER = {"id": "fake-1"}
+KEY = "2026-11-30-delivered@resend.dev"  # the Idempotency-Key: run date and address
 
 
 def fake_resend(
@@ -526,7 +528,7 @@ def fake_resend(
 
 def test_send_email_posts_from_to_subject_and_text_with_the_bearer_key() -> None:
     seen: list[httpx.Request] = []
-    sent = maillab.send_email(fake_resend(seen), "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi Friend,")
+    sent = maillab.send_email(fake_resend(seen), "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi Friend,", KEY)
     assert len(seen) == 1
     assert seen[0].method == "POST"
     assert str(seen[0].url) == "http://localhost:4000/emails"
@@ -545,7 +547,7 @@ def test_send_email_refuses_a_non_localhost_address_without_a_request() -> None:
     seen: list[httpx.Request] = []
     refused = False
     try:
-        maillab.send_email(fake_resend(seen), "https://api.resend.com", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+        maillab.send_email(fake_resend(seen), "https://api.resend.com", "re_practice", "delivered@resend.dev", "Hello", "Hi", KEY)
     except maillab.RefusedError:
         refused = True
     assert refused
@@ -556,7 +558,7 @@ def test_send_email_refuses_a_gmail_recipient_without_a_request() -> None:
     seen: list[httpx.Request] = []
     refused = False
     try:
-        maillab.send_email(fake_resend(seen), "http://localhost:4000", "re_practice", "sara.ali@gmail.com", "Hello", "Hi")
+        maillab.send_email(fake_resend(seen), "http://localhost:4000", "re_practice", "sara.ali@gmail.com", "Hello", "Hi", KEY)
     except maillab.RefusedError:
         refused = True
     assert refused
@@ -617,7 +619,7 @@ def test_a_200_answer_without_id_is_a_bad_answer() -> None:
     bad = False
     message = ""
     try:
-        maillab.send_email(fake_resend([], post_answer={}), "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+        maillab.send_email(fake_resend([], post_answer={}), "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi", KEY)
     except maillab.BadAnswerError as error:
         bad = True
         message = str(error)
@@ -627,14 +629,14 @@ def test_a_200_answer_without_id_is_a_bad_answer() -> None:
 
 def test_a_422_answer_keeps_the_server_message() -> None:
     client = fake_resend([], post_status=422, post_answer={"message": "Invalid to field"})
-    sent = maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+    sent = maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi", KEY)
     assert sent.status_code == 422
     assert sent.message == "Invalid to field"
 
 
 def test_a_422_answer_without_message_says_no_message_given() -> None:
     client = fake_resend([], post_status=422, post_answer={})
-    sent = maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+    sent = maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi", KEY)
     assert sent.status_code == 422
     assert sent.message == "no message given"
 
@@ -642,7 +644,7 @@ def test_a_422_answer_without_message_says_no_message_given() -> None:
 def test_a_422_answer_is_never_retried() -> None:
     seen: list[httpx.Request] = []
     client = fake_resend(seen, post_status=422, post_answer={"message": "Missing required field: subject"})
-    maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "", "Hi")
+    maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "", "Hi", KEY)
     assert len(seen) == 1
 
 
@@ -681,7 +683,7 @@ def post_status_error(seen: list[httpx.Request], status: int, answer: dict[str, 
     # The sentence send_email raises as a StatusError for this answer, or "" if it raises none.
     client = fake_resend(seen, post_status=status, post_answer=answer)
     try:
-        maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+        maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi", KEY, waits=[0, 0])
     except maillab.StatusError as error:
         return str(error)
     return ""
@@ -715,22 +717,146 @@ def test_a_403_answer_says_the_key_was_refused_with_the_server_message() -> None
     assert get_status_error(403, answer) == expected
 
 
-def test_a_429_answer_says_wait_and_is_never_retried() -> None:
+def test_a_429_answer_says_wait_after_three_tries() -> None:
     seen: list[httpx.Request] = []
     answer = {"message": "Too many requests"}
     expected = "The practice server says too many requests. Wait a minute and try again."
     assert post_status_error(seen, 429, answer) == expected
-    assert len(seen) == 1
+    assert len(seen) == 3
     assert get_status_error(429, answer) == expected
 
 
-def test_a_500_answer_says_the_server_broke_and_is_not_retried() -> None:
+def test_a_500_answer_says_the_server_broke_after_three_tries() -> None:
     seen: list[httpx.Request] = []
     answer = {"message": "Internal server error"}
     expected = "The practice server broke (500). Try again later."
     assert post_status_error(seen, 500, answer) == expected
-    assert len(seen) == 1
+    assert len(seen) == 3
     assert get_status_error(500, answer) == expected
+
+
+def in_turn(seen: list[httpx.Request], answers: list[str]) -> httpx.MockTransport:
+    # A "server" that gives each request the next answer in the list: a status like "500",
+    # or "timeout", "dropped" or "refused" for a request that gets no answer.
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        next_answer = answers[len(seen) - 1]
+        if next_answer == "timeout":
+            raise httpx.ReadTimeout("timed out", request=request)
+        if next_answer == "dropped":
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.", request=request)
+        if next_answer == "refused":
+            raise httpx.ConnectError("Connection refused", request=request)
+        if next_answer == "200":
+            return httpx.Response(200, json=GOOD_POST_ANSWER)
+        return httpx.Response(int(next_answer), json={"message": "fake refusal"})
+
+    return httpx.MockTransport(answer)
+
+
+def send_in_turn(seen: list[httpx.Request], answers: list[str]) -> maillab.Sent:
+    # One send_email against an in_turn server, with no waits between tries.
+    client = httpx.Client(transport=in_turn(seen, answers))
+    return maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi", KEY, waits=[0, 0])
+
+
+def test_a_500_then_success_returns_the_id_after_two_tries() -> None:
+    seen: list[httpx.Request] = []
+    sent = send_in_turn(seen, ["500", "200"])
+    assert len(seen) == 2
+    assert sent.id == "fake-1"
+
+
+def test_three_500s_stop_after_three_tries() -> None:
+    # A 4th try would succeed, so this checks the limit is reached and not passed.
+    seen: list[httpx.Request] = []
+    message = ""
+    try:
+        send_in_turn(seen, ["500", "500", "500", "200"])
+    except maillab.StatusError as error:
+        message = str(error)
+    assert len(seen) == 3
+    assert message == "The practice server broke (500). Try again later."
+
+
+def test_a_429_then_success_is_retried() -> None:
+    seen: list[httpx.Request] = []
+    sent = send_in_turn(seen, ["429", "200"])
+    assert len(seen) == 2
+    assert sent.id == "fake-1"
+
+
+def test_a_timeout_then_success_is_retried() -> None:
+    seen: list[httpx.Request] = []
+    sent = send_in_turn(seen, ["timeout", "200"])
+    assert len(seen) == 2
+    assert sent.id == "fake-1"
+
+
+def test_a_dropped_connection_then_success_is_retried() -> None:
+    seen: list[httpx.Request] = []
+    sent = send_in_turn(seen, ["dropped", "200"])
+    assert len(seen) == 2
+    assert sent.id == "fake-1"
+
+
+def test_a_refused_connection_is_never_retried() -> None:
+    # Refused means nothing was sent: the server is not running.
+    seen: list[httpx.Request] = []
+    refused = False
+    try:
+        send_in_turn(seen, ["refused", "200"])
+    except httpx.ConnectError:
+        refused = True
+    assert refused
+    assert len(seen) == 1
+
+
+def test_each_retry_records_its_try_number_and_wait() -> None:
+    # The real waits, 1s then 2s, so this test takes 3 seconds.
+    seen: list[httpx.Request] = []
+    client = httpx.Client(transport=in_turn(seen, ["500", "429", "200"]))
+    sent = maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi", KEY)
+    assert sent.retries == [
+        maillab.Retry(try_number=2, tries=3, wait=1, reason="The practice server broke (500)."),
+        maillab.Retry(try_number=3, tries=3, wait=2, reason="The practice server says too many requests."),
+    ]
+
+
+def test_every_try_carries_the_same_idempotency_key() -> None:
+    seen: list[httpx.Request] = []
+    send_in_turn(seen, ["500", "200"])
+    assert seen[0].headers["Idempotency-Key"] == "2026-11-30-delivered@resend.dev"
+    assert seen[1].headers["Idempotency-Key"] == "2026-11-30-delivered@resend.dev"
+
+
+def test_send_plan_key_is_the_run_date_and_the_address() -> None:
+    plan, addresses = plan_for_issue_01()
+    seen: list[httpx.Request] = []
+    maillab.send_plan(fake_resend(seen), "http://localhost:4000", "re_practice", plan, 0)
+    assert len(addresses) == 24
+    assert seen[0].headers["Idempotency-Key"] == "2026-12-07-ayesha.khan@example.com"
+
+
+def test_send_at_once_retries_a_500_with_the_same_key() -> None:
+    # One at a time, so the first two requests are both for the first entry. The retry waits 1s.
+    plan, addresses = plan_for_issue_01()
+    seen: list[httpx.Request] = []
+    answers = ["500"]
+    for address in addresses:
+        answers.append("200")
+    client = httpx.AsyncClient(transport=in_turn(seen, answers))
+    asyncio.run(maillab.send_plan_at_once(client, "http://localhost:4000", "re_practice", plan, 0, 1))
+    assert len(addresses) == 24
+    assert len(seen) == 25
+    assert seen[0].headers["Idempotency-Key"] == "2026-12-07-ayesha.khan@example.com"
+    assert seen[1].headers["Idempotency-Key"] == "2026-12-07-ayesha.khan@example.com"
+
+
+def test_a_retry_line_names_the_entry_try_and_wait() -> None:
+    retry = maillab.Retry(try_number=2, tries=3, wait=1, reason="The practice server broke (500).")
+    sent = maillab.Sent(status_code=200, id="fake-1", message="", retries=[retry])
+    assert maillab.commands.retry_lines(3, sent) ==["entry 3, retry 2 of 3 after 1s: The practice server broke (500)."]
 
 
 def test_the_real_service_is_never_asked_so_it_can_never_answer_401() -> None:
@@ -741,7 +867,7 @@ def test_the_real_service_is_never_asked_so_it_can_never_answer_401() -> None:
     post_refused = False
     get_refused = False
     try:
-        maillab.send_email(client, "https://api.resend.com", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+        maillab.send_email(client, "https://api.resend.com", "re_practice", "delivered@resend.dev", "Hello", "Hi", KEY)
     except maillab.RefusedError:
         post_refused = True
     try:
