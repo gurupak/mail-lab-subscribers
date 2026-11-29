@@ -64,6 +64,22 @@ def answer_body(response: httpx.Response) -> object:
         raise BadAnswerError("The server's answer is not JSON.")
 
 
+def check_status(response: httpx.Response) -> None:
+    # Statuses we handle on purpose, each with its own sentence. None of them is retried.
+    if response.status_code == 401:
+        raise StatusError("The practice server needs a key. Set RESEND_API_KEY and try again.")
+    if response.status_code == 403:
+        try:
+            refused = ErrorAnswer.model_validate(answer_body(response))
+        except ValidationError as error:
+            raise bad_answer(error)
+        raise StatusError("The practice server refused the key in RESEND_API_KEY: " + refused.message)
+    if response.status_code == 429:
+        raise StatusError("The practice server says too many requests. Wait a minute and try again.")
+    if response.status_code == 500:
+        raise StatusError("The practice server broke (500). Try again later.")
+
+
 def check_address(url: str) -> list[str]:
     # Guard 1: send only to a practice server on this computer.
     if httpx.URL(url).host not in LOCAL_HOSTS:
@@ -88,6 +104,7 @@ def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, 
         json={"from": FROM, "to": to, "subject": subject, "text": text},
         headers={"Authorization": "Bearer " + key},
     )
+    check_status(response)
     # The server's answer is outside data: it goes through a model before anything uses it.
     body = answer_body(response)
     try:
@@ -106,6 +123,7 @@ def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailR
     if len(refusals) > 0:
         raise RefusedError(refusals[0])
     response = client.get(url + "/emails/" + email_id, headers={"Authorization": "Bearer " + key})
+    check_status(response)
     if response.status_code == 404:
         raise UnknownIdError("The practice server has no email with the id " + email_id + ".")
     try:

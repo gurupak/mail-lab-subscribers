@@ -12,6 +12,7 @@ from maillab.dates import next_send
 from maillab.issue import Issue, read_issue
 from maillab.mailer import (
     BadAnswerError,
+    StatusError,
     UnknownIdError,
     check_address,
     check_recipient,
@@ -241,6 +242,9 @@ def run_send_one(options: Options, url: str, key: str) -> None:
             print(error)
             sys.exit(1)
         except UnknownIdError as error:
+            print(error)
+            sys.exit(1)
+        except StatusError as error:
             print(error)
             sys.exit(1)
         print("Email status:", record.status)
