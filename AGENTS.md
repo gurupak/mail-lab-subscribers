@@ -37,6 +37,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Read a Python error from the bottom: the last line says what went wrong; the lowest line in our own file says where.
 - Green only proves what the tests check. Every rule in `docs/email-rules.md` needs its own tests before we trust an issue.
 - When a rule in `docs/email-rules.md` is vague, stop and ask me what it means. Don't guess in the code.
+- Don't write tests for what pyright already catches, like passing text where a hint says `date`. Tests check behavior; pyright checks types.
 
 ## How I learn
 
