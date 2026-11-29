@@ -502,15 +502,21 @@ def test_lookalike_resend_dev_recipient_is_refused() -> None:
 
 
 GOOD_GET_ANSWER = {"id": "fake-1", "status": "delivered", "created_at": "2026-11-29T21:56:43.516Z"}
+GOOD_POST_ANSWER = {"id": "fake-1"}
 
 
-def fake_resend(seen: list[httpx.Request], get_answer: dict[str, str] = GOOD_GET_ANSWER) -> httpx.Client:
+def fake_resend(
+    seen: list[httpx.Request],
+    get_answer: dict[str, str] = GOOD_GET_ANSWER,
+    post_status: int = 200,
+    post_answer: dict[str, str] = GOOD_POST_ANSWER,
+) -> httpx.Client:
     # A client whose "server" is this function: it records each request and answers
     # like the practice server. Nothing goes over the network.
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         if request.method == "POST":
-            return httpx.Response(200, json={"id": "fake-1"})
+            return httpx.Response(post_status, json=post_answer)
         return httpx.Response(200, json=get_answer)
 
     return httpx.Client(transport=httpx.MockTransport(answer))
@@ -603,3 +609,29 @@ def test_an_answer_without_created_at_is_a_bad_answer() -> None:
         message = str(error)
     assert bad
     assert "created_at" in message
+
+
+def test_a_200_answer_without_id_is_a_bad_answer() -> None:
+    bad = False
+    message = ""
+    try:
+        maillab.send_email(fake_resend([], post_answer={}), "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+    except maillab.BadAnswerError as error:
+        bad = True
+        message = str(error)
+    assert bad
+    assert "id" in message
+
+
+def test_a_422_answer_keeps_the_server_message() -> None:
+    client = fake_resend([], post_status=422, post_answer={"message": "Invalid to field"})
+    sent = maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+    assert sent.status_code == 422
+    assert sent.message == "Invalid to field"
+
+
+def test_a_422_answer_without_message_says_no_message_given() -> None:
+    client = fake_resend([], post_status=422, post_answer={})
+    sent = maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+    assert sent.status_code == 422
+    assert sent.message == "no message given"
