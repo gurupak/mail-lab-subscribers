@@ -8,6 +8,7 @@ from maillab.mailer import (
     EmailRecord,
     RefusedError,
     Sent,
+    UnknownIdError,
     check_address,
     check_recipient,
     created_text,

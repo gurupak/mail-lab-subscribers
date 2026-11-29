@@ -510,6 +510,7 @@ def fake_resend(
     get_answer: dict[str, str] = GOOD_GET_ANSWER,
     post_status: int = 200,
     post_answer: dict[str, str] = GOOD_POST_ANSWER,
+    get_status: int = 200,
 ) -> httpx.Client:
     # A client whose "server" is this function: it records each request and answers
     # like the practice server. Nothing goes over the network.
@@ -517,7 +518,7 @@ def fake_resend(
         seen.append(request)
         if request.method == "POST":
             return httpx.Response(post_status, json=post_answer)
-        return httpx.Response(200, json=get_answer)
+        return httpx.Response(get_status, json=get_answer)
 
     return httpx.Client(transport=httpx.MockTransport(answer))
 
@@ -635,3 +636,41 @@ def test_a_422_answer_without_message_says_no_message_given() -> None:
     sent = maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi")
     assert sent.status_code == 422
     assert sent.message == "no message given"
+
+
+def test_a_422_answer_is_never_retried() -> None:
+    seen: list[httpx.Request] = []
+    client = fake_resend(seen, post_status=422, post_answer={"message": "Missing required field: subject"})
+    maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "", "Hi")
+    assert len(seen) == 1
+
+
+def test_a_404_answer_says_the_id_is_unknown() -> None:
+    client = fake_resend([], get_status=404, get_answer={"message": "Email not found"})
+    unknown = False
+    message = ""
+    try:
+        maillab.get_email(client, "http://localhost:4000", "re_practice", "does-not-exist")
+    except maillab.UnknownIdError as error:
+        unknown = True
+        message = str(error)
+    assert unknown
+    assert message == "The practice server has no email with the id does-not-exist."
+
+
+def test_send_one_without_a_server_says_it_is_not_running_and_how_to_start_it() -> None:
+    # Nothing listens on port 1, so the connection is refused at once.
+    env = dict(os.environ)
+    env["RESEND_API_URL"] = "http://localhost:1"
+    result = subprocess.run(
+        ["uv", "run", "maillab", "send-one", "issues/issue-01.md", "--to", "delivered@resend.dev"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 2
+    assert result.stdout == (
+        "The practice server is not running at http://localhost:1."
+        " Start it with: npx emulate@0.12.3 start --service resend\n"
+    )
+    assert "Traceback" not in result.stderr
