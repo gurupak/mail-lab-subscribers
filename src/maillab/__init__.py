@@ -16,5 +16,7 @@ from maillab.mailer import (
     get_email,
     get_status,
     send_email,
+    send_plan,
+    send_plan_at_once,
 )
 from maillab.outbox import Plan, make_plan

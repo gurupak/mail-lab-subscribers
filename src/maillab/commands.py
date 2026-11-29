@@ -1,6 +1,8 @@
+import asyncio
 import json
 import os
 import sys
+import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -12,6 +14,7 @@ from maillab.dates import next_send
 from maillab.issue import Issue, read_issue
 from maillab.mailer import (
     BadAnswerError,
+    Sent,
     StatusError,
     UnknownIdError,
     check_address,
@@ -19,8 +22,10 @@ from maillab.mailer import (
     created_text,
     get_email,
     send_email,
+    send_plan,
+    send_plan_at_once,
 )
-from maillab.outbox import fill, make_plan, read_plan, write_plan
+from maillab.outbox import Plan, check_plan, fill, make_plan, read_plan, write_plan
 from maillab.subscribers import (
     ColumnsError,
     Problem,
@@ -34,7 +39,7 @@ from maillab.subscribers import (
 
 COMMANDS = ["subscribers", "next-send", "check", "import", "send", "send-one"]
 COMMAND_NAMES = "subscribers, next-send, check, import, send or send-one"
-FLAG_NAMES = "--run-date, --since-days, --strict, --dry-run, --from-plan or --to"
+FLAG_NAMES = "--run-date, --since-days, --strict, --dry-run, --from-plan, --to, --latency or --at-once"
 START_SERVER = "npx emulate@0.12.3 start --service resend"
 
 
@@ -47,6 +52,8 @@ class Options:
     dry_run: bool
     from_plan: bool
     to: str
+    latency: float | None  # None when --latency is not given: real sending needs it
+    at_once: int  # 0 means one by one
     words: list[str]  # not flags, like the file name after check or import
     path: str  # the file being read right now, for error sentences
 
@@ -82,6 +89,8 @@ def read_options() -> Options:
         dry_run=False,
         from_plan=False,
         to="",
+        latency=None,
+        at_once=0,
         words=[],
         path="data/subscribers.csv",
     )
@@ -105,6 +114,28 @@ def read_options() -> Options:
                 options.since_days = int(value)
             except ValueError:
                 print(value + " is not a whole number. Give --since-days a whole number, like 30.")
+                sys.exit(2)
+            i = i + 2
+        elif sys.argv[i] == "--latency":
+            value = flag_value(i, "seconds, like --latency 0.3")
+            try:
+                options.latency = float(value)
+            except ValueError:
+                print(value + " is not a number. Give --latency seconds, like 0.3.")
+                sys.exit(2)
+            if options.latency < 0:
+                print("--latency can't be below 0. Give it seconds, like 0.3.")
+                sys.exit(2)
+            i = i + 2
+        elif sys.argv[i] == "--at-once":
+            value = flag_value(i, "a whole number, like --at-once 5")
+            try:
+                options.at_once = int(value)
+            except ValueError:
+                print(value + " is not a whole number. Give --at-once a whole number, like 5.")
+                sys.exit(2)
+            if options.at_once < 1:
+                print("--at-once needs 1 or more, like --at-once 5.")
                 sys.exit(2)
             i = i + 2
         elif sys.argv[i] == "--run-date":
@@ -195,10 +226,14 @@ def run_send_from_plan(options: Options) -> None:
     print(options.path + " is OK: " + str(len(report.plan.entries)) + " entries for " + str(report.plan.run_date))
 
 
-def run_send(options: Options) -> None:
+def run_send(options: Options, url: str, key: str) -> None:
     file_argument(options.command, options.words)
-    if not options.dry_run:
-        print("Real sending isn't built yet. Add --dry-run to write outbox/plan.json instead.")
+    if not options.dry_run and options.latency is None:
+        print("send needs --latency to really send, like --latency 0.3, or --dry-run to write outbox/plan.json.")
+        sys.exit(2)
+    refusals = check_address(url)
+    if not options.dry_run and len(refusals) > 0:
+        print(refusals[0])
         sys.exit(2)
     issue = read_checked_issue(options)  # check first: a failing issue writes no plan
     options.path = "data/subscribers.csv"
@@ -208,8 +243,52 @@ def run_send(options: Options) -> None:
         print_row_problems(report.problems)
         sys.exit(1)
     plan = make_plan(issue, report.subscribers, options.run_date)
-    write_plan(plan, Path("outbox/plan.json"))
-    print("Wrote " + str(len(plan.entries)) + " entries to outbox/plan.json for " + str(options.run_date))
+    if options.dry_run:
+        write_plan(plan, Path("outbox/plan.json"))
+        print("Wrote " + str(len(plan.entries)) + " entries to outbox/plan.json for " + str(options.run_date))
+        return
+    problems = check_plan(plan)
+    if len(problems) > 0:
+        for problem in problems:
+            print(problem)
+        sys.exit(1)
+    send_whole_plan(options, url, key, plan)
+
+
+async def send_at_once(url: str, key: str, plan: Plan, latency: float, at_once: int) -> list[Sent]:
+    async with httpx.AsyncClient() as client:
+        return await send_plan_at_once(client, url, key, plan, latency, at_once)
+
+
+def send_whole_plan(options: Options, url: str, key: str, plan: Plan) -> None:
+    latency = options.latency or 0.0  # run_send has already made sure there is one
+    start = time.perf_counter()
+    try:
+        if options.at_once > 0:
+            results = asyncio.run(send_at_once(url, key, plan, latency, options.at_once))
+        else:
+            with httpx.Client() as client:
+                results = send_plan(client, url, key, plan, latency)
+    except BadAnswerError as error:
+        print(error)
+        sys.exit(1)
+    except StatusError as error:
+        print(error)
+        sys.exit(1)
+    seconds = time.perf_counter() - start
+    refused = 0
+    number = 0
+    for sent in results:
+        number = number + 1
+        if sent.status_code >= 400:
+            refused = refused + 1
+            print("entry " + str(number) + ", to - the server refused it: " + sent.message)
+    how = "one by one"
+    if options.at_once > 0:
+        how = "at most " + str(options.at_once) + " at once"
+    print("Sent " + str(len(results) - refused) + " of " + str(len(results)) + " emails " + how + " in " + str(round(seconds, 2)) + " seconds.")
+    if refused > 0:
+        sys.exit(1)
 
 
 def run_send_one(options: Options, url: str, key: str) -> None:
@@ -263,7 +342,7 @@ def run(options: Options, url: str, key: str) -> None:
     elif options.command == "send" and options.from_plan:
         run_send_from_plan(options)
     elif options.command == "send":
-        run_send(options)
+        run_send(options, url, key)
     elif options.command == "send-one":
         run_send_one(options, url, key)
 

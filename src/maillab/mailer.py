@@ -1,9 +1,13 @@
+import asyncio
 import json
+import time
 from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
+
+from maillab.outbox import Entry, Plan
 
 FROM = "onboarding@resend.dev"
 LOCAL_HOSTS = ["localhost", "127.0.0.1"]
@@ -94,16 +98,14 @@ def check_recipient(to: str) -> list[str]:
     return []
 
 
-def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, text: str) -> Sent:
-    # Both guards run here too, so no caller can skip them.
+def refuse_unsafe(url: str, to: str) -> None:
+    # Both guards run inside every send, so no caller can skip them.
     refusals = check_address(url) + check_recipient(to)
     if len(refusals) > 0:
         raise RefusedError(refusals[0])
-    response = client.post(
-        url + "/emails",
-        json={"from": FROM, "to": to, "subject": subject, "text": text},
-        headers={"Authorization": "Bearer " + key},
-    )
+
+
+def read_sent(response: httpx.Response) -> Sent:
     check_status(response)
     # The server's answer is outside data: it goes through a model before anything uses it.
     body = answer_body(response)
@@ -115,6 +117,48 @@ def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, 
     except ValidationError as error:
         raise bad_answer(error)
     return Sent(status_code=response.status_code, id=created.id, message="")
+
+
+def email_json(to: str, subject: str, text: str) -> dict[str, str]:
+    return {"from": FROM, "to": to, "subject": subject, "text": text}
+
+
+def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, text: str) -> Sent:
+    refuse_unsafe(url, to)
+    response = client.post(url + "/emails", json=email_json(to, subject, text), headers={"Authorization": "Bearer " + key})
+    return read_sent(response)
+
+
+async def send_email_async(client: httpx.AsyncClient, url: str, key: str, to: str, subject: str, text: str) -> Sent:
+    refuse_unsafe(url, to)
+    response = await client.post(url + "/emails", json=email_json(to, subject, text), headers={"Authorization": "Bearer " + key})
+    return read_sent(response)
+
+
+def send_plan(client: httpx.Client, url: str, key: str, plan: Plan, latency: float) -> list[Sent]:
+    # One by one, waiting latency seconds before each request.
+    results: list[Sent] = []
+    for entry in plan.entries:
+        time.sleep(latency)
+        results.append(send_email(client, url, key, entry.to, entry.subject, entry.text))
+    return results
+
+
+async def send_plan_at_once(client: httpx.AsyncClient, url: str, key: str, plan: Plan, latency: float, at_once: int) -> list[Sent]:
+    # At most at_once requests at a time; the results come back in the plan's order.
+    if at_once < 1:
+        raise ValueError("at_once must be 1 or more, not " + str(at_once))
+    limit = asyncio.Semaphore(at_once)
+
+    async def send_entry(entry: Entry) -> Sent:
+        async with limit:
+            await asyncio.sleep(latency)
+            return await send_email_async(client, url, key, entry.to, entry.subject, entry.text)
+
+    tasks: list[asyncio.Task[Sent]] = []
+    for entry in plan.entries:
+        tasks.append(asyncio.create_task(send_entry(entry)))
+    return await asyncio.gather(*tasks)
 
 
 def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailRecord:
