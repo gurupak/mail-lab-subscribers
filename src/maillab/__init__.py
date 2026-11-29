@@ -17,3 +17,4 @@ from maillab.mailer import (
     get_status,
     send_email,
 )
+from maillab.outbox import Plan, make_plan

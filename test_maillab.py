@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import subprocess
@@ -750,3 +751,55 @@ def test_the_real_service_is_never_asked_so_it_can_never_answer_401() -> None:
     assert post_refused
     assert get_refused
     assert len(seen) == 0
+
+
+def plan_for_issue_01() -> tuple[maillab.Plan, list[str]]:
+    # The plan for issue 01 on 2026-12-07, and every subscriber's address in the CSV's order.
+    run_date = date.fromisoformat("2026-12-07")
+    subscribers = maillab.read_subscribers(path, run_date).subscribers
+    plan = maillab.make_plan(maillab.read_issue("issues/issue-01.md"), subscribers, run_date)
+    addresses: list[str] = []
+    for subscriber in subscribers:
+        addresses.append(subscriber.email)
+    return plan, addresses
+
+
+def fake_async_resend(first: str, counts: dict[str, int]) -> httpx.AsyncClient:
+    # An async "server" that answers id-<to>. It keeps how many requests are inside it now
+    # and the most there ever were. The first address answers slowest, so answers come back
+    # out of the plan's order.
+    async def answer(request: httpx.Request) -> httpx.Response:
+        to = json.loads(request.content)["to"]
+        counts["now"] = counts["now"] + 1
+        counts["most"] = max(counts["most"], counts["now"])
+        if to == first:
+            await asyncio.sleep(0.05)
+        else:
+            await asyncio.sleep(0.01)
+        counts["now"] = counts["now"] - 1
+        return httpx.Response(200, json={"id": "id-" + to})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(answer))
+
+
+def test_send_at_once_keeps_the_plan_order() -> None:
+    plan, addresses = plan_for_issue_01()
+    client = fake_async_resend(addresses[0], {"now": 0, "most": 0})
+    results = asyncio.run(maillab.send_plan_at_once(client, "http://localhost:4000", "re_practice", plan, 0.01, 5))
+    ids: list[str] = []
+    for sent in results:
+        ids.append(sent.id)
+    assert len(ids) == 24
+    assert ids[0] == "id-ayesha.khan@example.com"
+    expected: list[str] = []
+    for address in addresses:
+        expected.append("id-" + address)
+    assert ids == expected
+
+
+def test_send_at_once_never_runs_more_than_5() -> None:
+    plan, addresses = plan_for_issue_01()
+    counts = {"now": 0, "most": 0}
+    client = fake_async_resend(addresses[0], counts)
+    asyncio.run(maillab.send_plan_at_once(client, "http://localhost:4000", "re_practice", plan, 0.01, 5))
+    assert counts["most"] == 5
