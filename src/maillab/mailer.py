@@ -2,7 +2,7 @@ import asyncio
 import json
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -11,6 +11,9 @@ from maillab.outbox import Entry, Plan
 
 FROM = "onboarding@resend.dev"
 LOCAL_HOSTS = ["localhost", "127.0.0.1"]
+RETRY_WAITS = [1, 2]  # seconds to wait before try 2 and try 3, so 3 tries in all
+TIMED_OUT = "The practice server did not answer in time."
+DROPPED = "The practice server dropped the connection."
 
 
 class RefusedError(Exception):
@@ -47,10 +50,19 @@ class EmailRecord(BaseModel):
 
 
 @dataclass
+class Retry:
+    try_number: int  # the try that comes after the wait: 2 or 3
+    tries: int  # how many tries in all
+    wait: int  # seconds waited before this try
+    reason: str  # why the try before it failed
+
+
+@dataclass
 class Sent:
     status_code: int
     id: str  # "" when the server sent no id
     message: str  # the server's message when it refused, else ""
+    retries: list[Retry]  # every retry it took, in order; [] when the first try was enough
 
 
 def bad_answer(error: ValidationError) -> BadAnswerError:
@@ -69,7 +81,7 @@ def answer_body(response: httpx.Response) -> object:
 
 
 def check_status(response: httpx.Response) -> None:
-    # Statuses we handle on purpose, each with its own sentence. None of them is retried.
+    # Statuses we handle on purpose, each with its own sentence. A send reaches 429 and 500 here only on its last try.
     if response.status_code == 401:
         raise StatusError("The practice server needs a key. Set RESEND_API_KEY and try again.")
     if response.status_code == 403:
@@ -105,34 +117,80 @@ def refuse_unsafe(url: str, to: str) -> None:
         raise RefusedError(refusals[0])
 
 
-def read_sent(response: httpx.Response) -> Sent:
+def retry_reason(response: httpx.Response) -> str:
+    # Why this answer is worth another try, or "" when it is not. Only the status is read.
+    if response.status_code == 500:
+        return "The practice server broke (500)."
+    if response.status_code == 429:
+        return "The practice server says too many requests."
+    return ""
+
+
+def read_sent(response: httpx.Response, retries: list[Retry]) -> Sent:
     check_status(response)
     # The server's answer is outside data: it goes through a model before anything uses it.
     body = answer_body(response)
     try:
         if response.status_code >= 400:
             refused = ErrorAnswer.model_validate(body)
-            return Sent(status_code=response.status_code, id="", message=refused.message)
+            return Sent(status_code=response.status_code, id="", message=refused.message, retries=retries)
         created = CreatedAnswer.model_validate(body)
     except ValidationError as error:
         raise bad_answer(error)
-    return Sent(status_code=response.status_code, id=created.id, message="")
+    return Sent(status_code=response.status_code, id=created.id, message="", retries=retries)
 
 
 def email_json(to: str, subject: str, text: str) -> dict[str, str]:
     return {"from": FROM, "to": to, "subject": subject, "text": text}
 
 
-def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, text: str) -> Sent:
-    refuse_unsafe(url, to)
-    response = client.post(url + "/emails", json=email_json(to, subject, text), headers={"Authorization": "Bearer " + key})
-    return read_sent(response)
+def make_idempotency_key(run_date: date, to: str) -> str:
+    # The same for every try of one email, and for a rerun of the same plan: 2026-12-07-ayesha.khan@example.com
+    return str(run_date) + "-" + to
 
 
-async def send_email_async(client: httpx.AsyncClient, url: str, key: str, to: str, subject: str, text: str) -> Sent:
+def email_headers(key: str, idempotency_key: str) -> dict[str, str]:
+    return {"Authorization": "Bearer " + key, "Idempotency-Key": idempotency_key}
+
+
+def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, text: str, idempotency_key: str, waits: list[int] = RETRY_WAITS) -> Sent:
     refuse_unsafe(url, to)
-    response = await client.post(url + "/emails", json=email_json(to, subject, text), headers={"Authorization": "Bearer " + key})
-    return read_sent(response)
+    retries: list[Retry] = []
+    for wait in waits:
+        try:
+            response = client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
+            reason = retry_reason(response)
+            if reason == "":
+                return read_sent(response, retries)
+        except httpx.TimeoutException:
+            reason = TIMED_OUT
+        except httpx.RemoteProtocolError:
+            reason = DROPPED
+        retries.append(Retry(try_number=len(retries) + 2, tries=len(waits) + 1, wait=wait, reason=reason))
+        time.sleep(wait)
+    # The last try: whatever happens now goes out the way it always did.
+    response = client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
+    return read_sent(response, retries)
+
+
+async def send_email_async(client: httpx.AsyncClient, url: str, key: str, to: str, subject: str, text: str, idempotency_key: str, waits: list[int] = RETRY_WAITS) -> Sent:
+    refuse_unsafe(url, to)
+    retries: list[Retry] = []
+    for wait in waits:
+        try:
+            response = await client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
+            reason = retry_reason(response)
+            if reason == "":
+                return read_sent(response, retries)
+        except httpx.TimeoutException:
+            reason = TIMED_OUT
+        except httpx.RemoteProtocolError:
+            reason = DROPPED
+        retries.append(Retry(try_number=len(retries) + 2, tries=len(waits) + 1, wait=wait, reason=reason))
+        await asyncio.sleep(wait)
+    # The last try: whatever happens now goes out the way it always did.
+    response = await client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
+    return read_sent(response, retries)
 
 
 def send_plan(client: httpx.Client, url: str, key: str, plan: Plan, latency: float) -> list[Sent]:
@@ -140,7 +198,7 @@ def send_plan(client: httpx.Client, url: str, key: str, plan: Plan, latency: flo
     results: list[Sent] = []
     for entry in plan.entries:
         time.sleep(latency)
-        results.append(send_email(client, url, key, entry.to, entry.subject, entry.text))
+        results.append(send_email(client, url, key, entry.to, entry.subject, entry.text, make_idempotency_key(plan.run_date, entry.to)))
     return results
 
 
@@ -153,7 +211,7 @@ async def send_plan_at_once(client: httpx.AsyncClient, url: str, key: str, plan:
     async def send_entry(entry: Entry) -> Sent:
         async with limit:
             await asyncio.sleep(latency)
-            return await send_email_async(client, url, key, entry.to, entry.subject, entry.text)
+            return await send_email_async(client, url, key, entry.to, entry.subject, entry.text, make_idempotency_key(plan.run_date, entry.to))
 
     tasks: list[asyncio.Task[Sent]] = []
     for entry in plan.entries:

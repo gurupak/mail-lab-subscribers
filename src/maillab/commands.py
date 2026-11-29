@@ -21,6 +21,7 @@ from maillab.mailer import (
     check_recipient,
     created_text,
     get_email,
+    make_idempotency_key,
     send_email,
     send_plan,
     send_plan_at_once,
@@ -255,6 +256,14 @@ def run_send(options: Options, url: str, key: str) -> None:
     send_whole_plan(options, url, key, plan)
 
 
+def retry_lines(number: int, sent: Sent) -> list[str]:
+    # One line per retry: entry 3, retry 2 of 3 after 1s: The practice server broke (500).
+    lines: list[str] = []
+    for retry in sent.retries:
+        lines.append("entry " + str(number) + ", retry " + str(retry.try_number) + " of " + str(retry.tries) + " after " + str(retry.wait) + "s: " + retry.reason)
+    return lines
+
+
 async def send_at_once(url: str, key: str, plan: Plan, latency: float, at_once: int) -> list[Sent]:
     async with httpx.AsyncClient() as client:
         return await send_plan_at_once(client, url, key, plan, latency, at_once)
@@ -280,6 +289,8 @@ def send_whole_plan(options: Options, url: str, key: str, plan: Plan) -> None:
     number = 0
     for sent in results:
         number = number + 1
+        for line in retry_lines(number, sent):
+            print(line)
         if sent.status_code >= 400:
             refused = refused + 1
             print("entry " + str(number) + ", to - the server refused it: " + sent.message)
@@ -310,7 +321,9 @@ def run_send_one(options: Options, url: str, key: str) -> None:
     text = fill(issue.body.strip(), first_name)
     with httpx.Client() as client:
         try:
-            sent = send_email(client, url, key, options.to, subject, text)
+            sent = send_email(client, url, key, options.to, subject, text, make_idempotency_key(options.run_date, options.to))
+            for line in retry_lines(1, sent):
+                print(line)
             print("Status code:", sent.status_code)
             if sent.status_code >= 400:
                 print("The server refused it: " + sent.message)

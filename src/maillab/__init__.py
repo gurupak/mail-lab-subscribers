@@ -7,6 +7,7 @@ from maillab.mailer import (
     BadAnswerError,
     EmailRecord,
     RefusedError,
+    Retry,
     Sent,
     StatusError,
     UnknownIdError,
