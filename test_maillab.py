@@ -422,3 +422,48 @@ def test_no_command_stops_with_one_sentence_and_exit_2() -> None:
     assert result.returncode == 2
     assert len(result.stdout.splitlines()) == 1
     assert "Traceback" not in result.stderr
+
+
+def run_maillab_in(folder: Path, words: list[str]) -> subprocess.CompletedProcess[str]:
+    # Runs "maillab ..." inside folder, like run_send_in, without copying anything.
+    project = str(Path.cwd())
+    return subprocess.run(["uv", "run", "--project", project, "maillab"] + words, cwd=folder, capture_output=True, text=True)
+
+
+def write_plan_with_subject(folder: Path, subject: str) -> None:
+    # Builds a real plan in folder, then changes entry 1's subject, as if edited by hand.
+    run_send_in(folder, Path("issues/issue-01.md").read_text(), ["--dry-run", "--run-date", "2026-12-07"])
+    plan_file = folder / "outbox" / "plan.json"
+    plan = json.loads(plan_file.read_text())
+    plan["entries"][0]["subject"] = subject
+    plan_file.write_text(json.dumps(plan, indent=2))
+
+
+def test_from_plan_catches_a_60_character_subject(tmp_path: Path) -> None:
+    write_plan_with_subject(tmp_path, "PROCARMA Club opens Monday: your first box of teas is on us!")  # 60
+    result = run_maillab_in(tmp_path, ["send", "--from-plan", "--dry-run"])
+    lines = result.stdout.splitlines()
+    assert result.returncode == 1
+    assert len(lines) == 1
+    assert lines[0].startswith("entry 1, subject")
+
+
+def test_from_plan_passes_an_untouched_plan(tmp_path: Path) -> None:
+    run_send_in(tmp_path, Path("issues/issue-01.md").read_text(), ["--dry-run", "--run-date", "2026-12-07"])
+    result = run_maillab_in(tmp_path, ["send", "--from-plan", "--dry-run"])
+    assert result.returncode == 0
+
+
+def test_from_plan_passes_a_50_character_subject(tmp_path: Path) -> None:
+    write_plan_with_subject(tmp_path, "PROCARMA Club opens Monday: your first box is free")  # 50
+    result = run_maillab_in(tmp_path, ["send", "--from-plan", "--dry-run"])
+    assert result.returncode == 0
+
+
+def test_from_plan_that_is_not_json_stops_with_one_sentence_and_exit_2(tmp_path: Path) -> None:
+    (tmp_path / "outbox").mkdir()
+    (tmp_path / "outbox" / "plan.json").write_text("not json")
+    result = run_maillab_in(tmp_path, ["send", "--from-plan", "--dry-run"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
