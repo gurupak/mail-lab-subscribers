@@ -34,6 +34,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Then you write the code that makes them pass.
 - Expected answers come from me or the data, never from running the code and copying its output. Pick answers that also test the edges.
 - Every new test must fail before the code exists. A test that passes straight away proves nothing.
+- If a test needs a new piece, stop and ask before writing the code.
 
 ## Testing
 
