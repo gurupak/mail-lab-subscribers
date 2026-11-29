@@ -12,7 +12,7 @@ class Subscriber:
     consent: str
 
     def full_name(self) -> str:
-        return ""
+        return self.first_name + " " + self.last_name
 
 
 def read_subscribers(path: str) -> list[Subscriber]:
