@@ -141,3 +141,19 @@ def test_subject_length_is_what_len_counts() -> None:
     # Looks like 50 characters, but 👍🏽 is two pieces (thumbs up + skin tone), so len() counts 51.
     text = "Subject: 👍🏽 Thanks for joining PROCARMA Club. See you Monday\nPreview: Your monthly tea box.\n"
     assert maillab.check_subject(text) == ["subject is too long"]
+
+
+def test_issue_01_has_one_link() -> None:
+    issue = maillab.read_issue("issues/issue-01.md")
+    assert issue.links == ["https://procarma.example/procarma-club"]
+
+
+def test_personalize_puts_first_name_in_place() -> None:
+    text = maillab.read_issue("issues/issue-01.md").personalize("Ayesha")
+    assert "Hi Ayesha," in text
+    assert "{{first_name}}" not in text
+
+
+def test_personalize_leaves_unsubscribe_url() -> None:
+    text = maillab.read_issue("issues/issue-01.md").personalize("Ayesha")
+    assert "Unsubscribe: {{unsubscribe_url}}" in text
