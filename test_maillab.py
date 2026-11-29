@@ -306,3 +306,25 @@ def test_strict_import_of_a_clean_file_exits_0() -> None:
     result = run_maillab(["import", "data/mixed-case-signups.csv", "--run-date", "2026-11-20", "--strict"])
     assert result.returncode == 0
     assert len(result.stdout.splitlines()) == 1
+
+
+def test_strict_before_the_file_works_the_same() -> None:
+    result = run_maillab(["import", "--strict", "data/new-signups.csv", "--run-date", "2026-11-20"])
+    lines = result.stdout.splitlines()
+    assert result.returncode == 1
+    assert len(lines) == 2
+    assert lines[0].startswith("row 2, Maria: accepted")
+    assert lines[1].startswith("row 3, Omar: rejected")
+
+
+def test_run_date_before_the_file_works_the_same() -> None:
+    result = run_maillab(["import", "--run-date", "2026-11-20", "data/new-signups.csv"])
+    assert result.returncode == 1
+    assert len(result.stdout.splitlines()) == 8
+
+
+def test_unknown_flag_stops_with_one_sentence_and_exit_2() -> None:
+    result = run_maillab(["import", "data/new-signups.csv", "--strcit"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
