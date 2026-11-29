@@ -7,70 +7,70 @@ import maillab
 path = "data/subscribers.csv"
 
 
-def test_total_counts_every_subscriber():
+def test_total_counts_every_subscriber() -> None:
     assert maillab.count_total(path) == 24
 
 
-def test_each_group_has_eight_subscribers():
+def test_each_group_has_eight_subscribers() -> None:
     groups = maillab.count_groups(path)
     assert groups.get("tea-curious", 0) == 8
     assert groups.get("gift-buyers", 0) == 8
     assert groups.get("daily-drinkers", 0) == 8
 
 
-def test_last_30_days_includes_the_30th_day_back():
+def test_last_30_days_includes_the_30th_day_back() -> None:
     # 7 includes 2026-10-21 (exactly 30 days back) and leaves out 2026-10-20.
     run_date = date.fromisoformat("2026-11-20")
     assert maillab.count_since(path, run_date, 30) == 7
 
 
-def test_next_send_is_first_monday_of_next_month():
+def test_next_send_is_first_monday_of_next_month() -> None:
     run_date = date.fromisoformat("2026-11-20")
     assert maillab.next_send(run_date) == date.fromisoformat("2026-12-07")
 
 
-def test_next_send_in_december_moves_into_next_year():
+def test_next_send_in_december_moves_into_next_year() -> None:
     run_date = date.fromisoformat("2026-12-07")
     assert maillab.next_send(run_date) == date.fromisoformat("2027-01-04")
 
 
-def test_short_subject_has_no_problems():
+def test_short_subject_has_no_problems() -> None:
     text = "Subject: The Steep Club opens Monday\nPreview: Your monthly tea box.\n"
     assert maillab.check_subject(text) == []
 
 
-def test_subject_of_50_characters_has_no_problems():
+def test_subject_of_50_characters_has_no_problems() -> None:
     text = "Subject: Your Steep Club box ships on Monday with new teas.\nPreview: Your monthly tea box.\n"
     assert maillab.check_subject(text) == []
 
 
-def test_subject_of_51_characters_is_too_long():
+def test_subject_of_51_characters_is_too_long() -> None:
     text = "Subject: Your Steep Club box ships on Monday with fresh teas\nPreview: Your monthly tea box.\n"
     assert maillab.check_subject(text) == ["subject is too long"]
 
 
-def test_empty_subject_is_empty():
+def test_empty_subject_is_empty() -> None:
     text = "Subject:\nPreview: Your monthly tea box.\n"
     assert maillab.check_subject(text) == ["subject is empty"]
 
 
-def test_subject_of_only_spaces_is_empty():
+def test_subject_of_only_spaces_is_empty() -> None:
     text = "Subject:     \nPreview: Your monthly tea box.\n"
     assert maillab.check_subject(text) == ["subject is empty"]
 
 
-def test_no_subject_line_is_missing():
+def test_no_subject_line_is_missing() -> None:
     text = "Preview: Your monthly tea box.\n\nHi {{first_name}},\n"
     assert maillab.check_subject(text) == ["subject is missing"]
 
 
-def test_issue_01_has_no_problems():
+def test_issue_01_has_no_problems() -> None:
     with open("issues/issue-01.md") as file:
         text = file.read()
     assert maillab.check_issue(text) == []
 
 
-def test_preview_of_91_characters_is_too_long():
+def test_preview_of_91_characters_is_too_long() -> None:
     text = (
         "Subject: PROCARMA Club opens Monday\n"
         + "Preview: Your monthly tea box, chosen by our blenders. Founding members get the first box free, too.\n"
@@ -88,7 +88,7 @@ def test_preview_of_91_characters_is_too_long():
     assert maillab.check_issue(text) == ["preview is too long"]
 
 
-def test_greeting_without_first_name_is_a_problem():
+def test_greeting_without_first_name_is_a_problem() -> None:
     text = (
         "Subject: PROCARMA Club opens Monday\n"
         + "Preview: Your monthly tea box, chosen by our blenders. Founding members get the first box free.\n"
@@ -106,7 +106,7 @@ def test_greeting_without_first_name_is_a_problem():
     assert maillab.check_issue(text) == ["greeting has no {{first_name}}"]
 
 
-def test_two_links_is_a_problem_even_with_http():
+def test_two_links_is_a_problem_even_with_http() -> None:
     text = (
         "Subject: PROCARMA Club opens Monday\n"
         + "Preview: Your monthly tea box, chosen by our blenders. Founding members get the first box free.\n"
@@ -126,7 +126,7 @@ def test_two_links_is_a_problem_even_with_http():
     assert maillab.check_issue(text) == ["more than one link"]
 
 
-def test_no_greeting_and_no_footer_are_two_problems():
+def test_no_greeting_and_no_footer_are_two_problems() -> None:
     text = (
         "Subject: PROCARMA Club opens Monday\n"
         + "Preview: Your monthly tea box, chosen by our blenders. Founding members get the first box free.\n"
@@ -139,12 +139,12 @@ def test_no_greeting_and_no_footer_are_two_problems():
     assert maillab.check_issue(text) == ["greeting has no {{first_name}}", "footer is missing"]
 
 
-def test_subject_length_is_what_len_counts():
+def test_subject_length_is_what_len_counts() -> None:
     # Looks like 50 characters, but 👍🏽 is two pieces (thumbs up + skin tone), so len() counts 51.
     text = "Subject: 👍🏽 Thanks for joining PROCARMA Club. See you Monday\nPreview: Your monthly tea box.\n"
     assert maillab.check_subject(text) == ["subject is too long"]
 
 
-def test_run_date_as_text_stops_with_an_error():
+def test_run_date_as_text_stops_with_an_error() -> None:
     with pytest.raises(TypeError):
         maillab.count_since(path, "2026-11-20", 30)
