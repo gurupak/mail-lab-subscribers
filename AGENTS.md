@@ -12,6 +12,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Commit and push after every step.
 - Never read today's date inside the logic. Pass the run date in. Only the command line may read today's date.
 - The key and the address come from the environment. Sending works only against localhost.
+- Guards go inside the function that does the risky thing, not only in the command.
 - Command-line code goes under `if __name__ == "__main__":`, so importing the file (as the tests do) never runs it.
 - One module per job, in `src/maillab`: `subscribers`, `dates`, `issue`, `checks`, `outbox`, `mailer`, `commands`.
 - Only the `commands` module prints.
