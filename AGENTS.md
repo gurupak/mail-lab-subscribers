@@ -12,7 +12,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Commit and push after every step.
 - Never read today's date inside the logic. Pass the run date in. Only the command line may read today's date.
 - Command-line code goes under `if __name__ == "__main__":`, so importing the file (as the tests do) never runs it.
-- One module per job, in `src/maillab`: `subscribers`, `dates`, `issue`, `checks`, `commands`.
+- One module per job, in `src/maillab`: `subscribers`, `dates`, `issue`, `checks`, `outbox`, `commands`.
 - Only the `commands` module prints.
 - Pass `Subscriber` and `Issue` objects around, never raw rows or raw text.
 - Data from outside goes through the model before any code uses it.
