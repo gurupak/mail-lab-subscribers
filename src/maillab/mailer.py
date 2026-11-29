@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
+import resend
 from pydantic import BaseModel, Field, ValidationError
+from resend.exceptions import ResendError
 
 from maillab.outbox import Entry, Plan
 
@@ -127,6 +129,41 @@ def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, 
     refuse_unsafe(url, to)
     response = client.post(url + "/emails", json=email_json(to, subject, text), headers={"Authorization": "Bearer " + key})
     return read_sent(response)
+
+
+def resend_error(url: str, error: ResendError) -> Exception:
+    # The package turns every refusal into a ResendError. Each code still gets its own sentence.
+    code = str(error.code)
+    if error.error_type == "HttpClientError":
+        # The package also uses code 500 when no answer came back at all (server down, timeout).
+        return StatusError("The request to " + url + " failed: " + error.message)
+    if error.error_type == "application_error":
+        return BadAnswerError("The server's answer is not JSON.")
+    if code == "401":
+        return StatusError("The practice server needs a key. Set RESEND_API_KEY and try again.")
+    if code == "403":
+        return StatusError("The practice server refused the key in RESEND_API_KEY: " + error.message)
+    if code == "429":
+        return StatusError("The practice server says too many requests. Wait a minute and try again.")
+    if code == "500":
+        return StatusError("The practice server broke (500). Try again later.")
+    return StatusError("The practice server refused it (" + code + "): " + error.message)
+
+
+def send_email_resend(url: str, key: str, to: str, subject: str, text: str) -> str:
+    # The same send through the official resend package. Returns the new email's id.
+    refuse_unsafe(url, to)
+    # Point the package at the same address the guard just checked, not whatever it read at import.
+    resend.api_url = url
+    resend.api_key = key
+    try:
+        created = resend.Emails.send({"from": FROM, "to": to, "subject": subject, "text": text})
+    except ResendError as error:
+        raise resend_error(url, error)
+    try:
+        return CreatedAnswer.model_validate(created).id
+    except ValidationError as error:
+        raise bad_answer(error)
 
 
 async def send_email_async(client: httpx.AsyncClient, url: str, key: str, to: str, subject: str, text: str) -> Sent:
