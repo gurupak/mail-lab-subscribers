@@ -1,3 +1,4 @@
+import json
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -347,3 +348,63 @@ def test_binary_file_stops_with_one_sentence_and_exit_2() -> None:
     assert result.returncode == 2
     assert len(result.stdout.splitlines()) == 1
     assert "Traceback" not in result.stderr
+
+
+def run_send_in(folder: Path, issue_text: str, words: list[str]) -> subprocess.CompletedProcess[str]:
+    # Runs "maillab send issue.md ..." inside folder, with a copy of the subscribers,
+    # so the plan is written to folder/outbox/plan.json and never into the project.
+    (folder / "data").mkdir()
+    (folder / "data" / "subscribers.csv").write_text(Path("data/subscribers.csv").read_text())
+    (folder / "issue.md").write_text(issue_text)
+    project = str(Path.cwd())
+    return subprocess.run(
+        ["uv", "run", "--project", project, "maillab", "send", "issue.md"] + words,
+        cwd=folder,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_send_dry_run_plans_one_entry_per_subscriber(tmp_path: Path) -> None:
+    run_send_in(tmp_path, Path("issues/issue-01.md").read_text(), ["--dry-run", "--run-date", "2026-12-07"])
+    plan = json.loads((tmp_path / "outbox" / "plan.json").read_text())
+    assert len(plan["entries"]) == 24
+
+
+def test_send_dry_run_first_entry_is_to_ayesha(tmp_path: Path) -> None:
+    run_send_in(tmp_path, Path("issues/issue-01.md").read_text(), ["--dry-run", "--run-date", "2026-12-07"])
+    first = json.loads((tmp_path / "outbox" / "plan.json").read_text())["entries"][0]
+    assert first["to"] == "ayesha.khan@example.com"
+    assert "Hi Ayesha" in first["text"]
+
+
+def test_send_with_a_failing_issue_writes_no_plan(tmp_path: Path) -> None:
+    failing = Path("issues/issue-01.md").read_text().replace("Hi {{first_name}},", "Hi there,")
+    result = run_send_in(tmp_path, failing, ["--dry-run", "--run-date", "2026-12-07"])
+    assert result.returncode == 1
+    assert not (tmp_path / "outbox" / "plan.json").exists()
+
+
+def test_send_dry_run_fills_every_placeholder(tmp_path: Path) -> None:
+    run_send_in(tmp_path, Path("issues/issue-01.md").read_text(), ["--dry-run", "--run-date", "2026-12-07"])
+    plan = json.loads((tmp_path / "outbox" / "plan.json").read_text())
+    for entry in plan["entries"]:
+        assert "{{" not in entry["subject"]
+        assert "{{" not in entry["text"]
+    first = plan["entries"][0]["text"]
+    assert "12 Leaf Lane, Portland, OR 97201" in first
+    assert "https://procarma.example/unsubscribe" in first
+
+
+def test_send_dry_run_plan_holds_the_run_date(tmp_path: Path) -> None:
+    run_send_in(tmp_path, Path("issues/issue-01.md").read_text(), ["--dry-run", "--run-date", "2026-12-07"])
+    plan = json.loads((tmp_path / "outbox" / "plan.json").read_text())
+    assert plan["run_date"] == "2026-12-07"
+
+
+def test_send_without_dry_run_stops_with_exit_2(tmp_path: Path) -> None:
+    result = run_send_in(tmp_path, Path("issues/issue-01.md").read_text(), ["--run-date", "2026-12-07"])
+    assert result.returncode == 2
+    assert len(result.stdout.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+    assert not (tmp_path / "outbox" / "plan.json").exists()
