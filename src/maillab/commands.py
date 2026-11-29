@@ -220,13 +220,13 @@ def run_send_one(options: Options, url: str, key: str) -> None:
     subject = fill(issue.subject or "", first_name)
     text = fill(issue.body.strip(), first_name)
     with httpx.Client() as client:
-        sent = send_email(client, url, key, options.to, subject, text)
-        print("Status code:", sent.status_code)
-        print("Id:", sent.id)
-        if sent.status_code >= 400:
-            print("The server refused it: " + sent.message)
-            sys.exit(1)
         try:
+            sent = send_email(client, url, key, options.to, subject, text)
+            print("Status code:", sent.status_code)
+            if sent.status_code >= 400:
+                print("The server refused it: " + sent.message)
+                sys.exit(1)
+            print("Id:", sent.id)
             record = get_email(client, url, key, sent.id)
         except BadAnswerError as error:
             print(error)

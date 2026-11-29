@@ -1,8 +1,9 @@
+import json
 from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 FROM = "onboarding@resend.dev"
 LOCAL_HOSTS = ["localhost", "127.0.0.1"]
@@ -16,7 +17,18 @@ class BadAnswerError(Exception):
     pass
 
 
+class CreatedAnswer(BaseModel):
+    # What the server answers to a POST that worked.
+    id: str = Field(min_length=1)
+
+
+class ErrorAnswer(BaseModel):
+    # What the server answers when it refuses (400 and above).
+    message: str = "no message given"
+
+
 class EmailRecord(BaseModel):
+    # What the server answers to GET /emails/{id}.
     id: str
     status: str
     created_at: datetime
@@ -27,6 +39,21 @@ class Sent:
     status_code: int
     id: str  # "" when the server sent no id
     message: str  # the server's message when it refused, else ""
+
+
+def bad_answer(error: ValidationError) -> BadAnswerError:
+    problem = error.errors()[0]
+    field = "answer"
+    if len(problem["loc"]) > 0:
+        field = str(problem["loc"][0])
+    return BadAnswerError("The server's answer has a bad " + field + ": " + problem["msg"] + ".")
+
+
+def answer_body(response: httpx.Response) -> object:
+    try:
+        return response.json()
+    except json.JSONDecodeError:
+        raise BadAnswerError("The server's answer is not JSON.")
 
 
 def check_address(url: str) -> list[str]:
@@ -53,8 +80,16 @@ def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, 
         json={"from": FROM, "to": to, "subject": subject, "text": text},
         headers={"Authorization": "Bearer " + key},
     )
-    body = response.json()
-    return Sent(status_code=response.status_code, id=str(body.get("id", "")), message=str(body.get("message", "")))
+    # The server's answer is outside data: it goes through a model before anything uses it.
+    body = answer_body(response)
+    try:
+        if response.status_code >= 400:
+            refused = ErrorAnswer.model_validate(body)
+            return Sent(status_code=response.status_code, id="", message=refused.message)
+        created = CreatedAnswer.model_validate(body)
+    except ValidationError as error:
+        raise bad_answer(error)
+    return Sent(status_code=response.status_code, id=created.id, message="")
 
 
 def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailRecord:
@@ -64,13 +99,9 @@ def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailR
         raise RefusedError(refusals[0])
     response = client.get(url + "/emails/" + email_id, headers={"Authorization": "Bearer " + key})
     try:
-        return EmailRecord.model_validate(response.json())
+        return EmailRecord.model_validate(answer_body(response))
     except ValidationError as error:
-        problem = error.errors()[0]
-        field = "answer"
-        if len(problem["loc"]) > 0:
-            field = str(problem["loc"][0])
-        raise BadAnswerError("The server's answer has a bad " + field + ": " + problem["msg"] + ".")
+        raise bad_answer(error)
 
 
 def get_status(client: httpx.Client, url: str, key: str, email_id: str) -> str:
