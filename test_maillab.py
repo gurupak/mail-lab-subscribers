@@ -674,3 +674,59 @@ def test_send_one_without_a_server_says_it_is_not_running_and_how_to_start_it() 
         " Start it with: npx emulate@0.12.3 start --service resend\n"
     )
     assert "Traceback" not in result.stderr
+
+
+def post_status_error(seen: list[httpx.Request], status: int, answer: dict[str, str]) -> str:
+    # The sentence send_email raises as a StatusError for this answer, or "" if it raises none.
+    client = fake_resend(seen, post_status=status, post_answer=answer)
+    try:
+        maillab.send_email(client, "http://localhost:4000", "re_practice", "delivered@resend.dev", "Hello", "Hi")
+    except maillab.StatusError as error:
+        return str(error)
+    return ""
+
+
+def get_status_error(status: int, answer: dict[str, str]) -> str:
+    # The sentence get_email raises as a StatusError for this answer, or "" if it raises none.
+    client = fake_resend([], get_status=status, get_answer=answer)
+    try:
+        maillab.get_email(client, "http://localhost:4000", "re_practice", "fake-1")
+    except maillab.StatusError as error:
+        return str(error)
+    return ""
+
+
+def test_a_401_answer_says_to_set_resend_api_key() -> None:
+    seen: list[httpx.Request] = []
+    answer = {"message": "Missing API key in the authorization header"}
+    expected = "The practice server needs a key. Set RESEND_API_KEY and try again."
+    assert post_status_error(seen, 401, answer) == expected
+    assert len(seen) == 1
+    assert get_status_error(401, answer) == expected
+
+
+def test_a_403_answer_says_the_key_was_refused_with_the_server_message() -> None:
+    seen: list[httpx.Request] = []
+    answer = {"message": "API key is invalid"}
+    expected = "The practice server refused the key in RESEND_API_KEY: API key is invalid"
+    assert post_status_error(seen, 403, answer) == expected
+    assert len(seen) == 1
+    assert get_status_error(403, answer) == expected
+
+
+def test_a_429_answer_says_wait_and_is_never_retried() -> None:
+    seen: list[httpx.Request] = []
+    answer = {"message": "Too many requests"}
+    expected = "The practice server says too many requests. Wait a minute and try again."
+    assert post_status_error(seen, 429, answer) == expected
+    assert len(seen) == 1
+    assert get_status_error(429, answer) == expected
+
+
+def test_a_500_answer_says_the_server_broke_and_is_not_retried() -> None:
+    seen: list[httpx.Request] = []
+    answer = {"message": "Internal server error"}
+    expected = "The practice server broke (500). Try again later."
+    assert post_status_error(seen, 500, answer) == expected
+    assert len(seen) == 1
+    assert get_status_error(500, answer) == expected

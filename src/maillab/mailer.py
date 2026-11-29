@@ -21,6 +21,10 @@ class UnknownIdError(Exception):
     pass
 
 
+class StatusError(Exception):
+    pass
+
+
 class CreatedAnswer(BaseModel):
     # What the server answers to a POST that worked.
     id: str = Field(min_length=1)
