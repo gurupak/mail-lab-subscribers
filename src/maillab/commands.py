@@ -21,6 +21,14 @@ def file_argument(command: str) -> str:
     return sys.argv[2]
 
 
+def flag_value(i: int, needs: str) -> str:
+    # The word after the flag at sys.argv[i], or a plain sentence and exit 2 if there is none.
+    if i + 1 >= len(sys.argv) or sys.argv[i + 1].startswith("--"):
+        print(sys.argv[i] + " needs " + needs + ".")
+        sys.exit(2)
+    return sys.argv[i + 1]
+
+
 def main() -> None:
     if len(sys.argv) > 1:
         command = sys.argv[1]
@@ -29,10 +37,20 @@ def main() -> None:
         i = 2
         while i < len(sys.argv):
             if sys.argv[i] == "--since-days":
-                since_days = int(sys.argv[i + 1])
+                value = flag_value(i, "a whole number, like --since-days 30")
+                try:
+                    since_days = int(value)
+                except ValueError:
+                    print(value + " is not a whole number. Give --since-days a whole number, like 30.")
+                    sys.exit(2)
                 i = i + 2
             elif sys.argv[i] == "--run-date":
-                run_date = date.fromisoformat(sys.argv[i + 1])
+                value = flag_value(i, "a date, like --run-date 2026-11-20")
+                try:
+                    run_date = date.fromisoformat(value)
+                except ValueError:
+                    print(value + " is not a real date. Give --run-date a date as YYYY-MM-DD, like 2026-11-20.")
+                    sys.exit(2)
                 i = i + 2
             else:
                 i = i + 1  # not a flag, like the file name after check or import
@@ -75,6 +93,9 @@ def main() -> None:
                     sys.exit(1)
         except FileNotFoundError as error:
             print("Can't find " + str(error.filename) + ". Check the path and try again.")
+            sys.exit(2)
+        except IsADirectoryError as error:
+            print(str(error.filename) + " is a folder, not a file. Give the path to a file inside it.")
             sys.exit(2)
         except ColumnsError as error:
             print(error)
