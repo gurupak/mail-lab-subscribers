@@ -8,3 +8,6 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Send plans written by maillab send --dry-run
+outbox/
