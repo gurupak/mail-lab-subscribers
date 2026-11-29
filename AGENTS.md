@@ -27,6 +27,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Handle each status on purpose. Never retry a 4xx.
 - Check the status before reading the body. An error answer may not be JSON.
 - Send with a limit on how many at once.
+- Send with httpx, not the resend SDK. Why: the SDK reads the address from the environment when it is imported and keeps it in one shared setting, so the guard and the request can use different addresses. It hides the success status code, and it reports "no answer" as code 500, the same as a real crash. Tests also need a fake client set for the whole SDK, where httpx takes one client per call. Anything we want from the SDK, like an Idempotency-Key header, httpx can send too.
 - A text's length is what Python's `len()` counts, not what a reader sees. An emoji like 👍🏽 counts as 2.
 - Every function has type hints, and pyright must be clean (`uv run pyright`).
 - When we learn a new rule in a session, propose it for AGENTS.md. I decide.
