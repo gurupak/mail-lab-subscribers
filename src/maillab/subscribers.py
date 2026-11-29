@@ -17,27 +17,20 @@ class Subscriber(BaseModel):
         return self.first_name + " " + self.last_name
 
 
-def read_rows(path: str) -> list[dict[str, str]]:
-    # The only place that sees raw rows. Every row goes through Subscriber before use.
+COLUMNS = "first_name,last_name,email,group,joined_on,consent"
+
+
+class ColumnsError(Exception):
+    pass
+
+
+def read_lines(path: str) -> list[str]:
+    # These stop everything: a missing file (FileNotFoundError) and wrong columns (ColumnsError).
     with open(path) as file:
-        text = file.read()
-    lines = text.splitlines()
-    header = lines[0]
-    rows: list[dict[str, str]] = []
-    for line in lines:
-        if line != header:
-            cells = line.split(",")
-            rows.append(
-                {
-                    "first_name": cells[0],
-                    "last_name": cells[1],
-                    "email": cells[2].lower(),
-                    "group": cells[3],
-                    "joined_on": cells[4],
-                    "consent": cells[5],
-                }
-            )
-    return rows
+        lines = file.read().splitlines()
+    if len(lines) == 0 or lines[0] != COLUMNS:
+        raise ColumnsError(path + " has the wrong columns. Its first line must be: " + COLUMNS)
+    return lines[1:]
 
 
 @dataclass
@@ -53,47 +46,75 @@ class SubscriberReport:
     problems: list[Problem]  # every problem, with its row and field
 
 
-def read_subscribers(path: str, run_date: date) -> SubscriberReport:
-    # stub: still stops at the first bad row, and collects no problems
-    subscribers: list[Subscriber] = []
-    for row in read_rows(path):
-        subscribers.append(Subscriber.model_validate(row))
-    return SubscriberReport(subscribers=subscribers, problems=[])
-
-
 @dataclass
 class ImportResult:
+    row: int
     first_name: str
     subscriber: Subscriber | None  # None when the row is rejected
-    reason: str  # "" when the row is accepted
+    problems: list[Problem]  # [] when the row is accepted
+    reason: str  # every problem as "field - message", joined by "; "; "" when accepted
 
 
-def check_subscriber(subscriber: Subscriber, run_date: date) -> list[str]:
-    # Our own rules about meaning. The model has already checked the shape.
-    problems: list[str] = []
+def check_subscriber(subscriber: Subscriber, run_date: date) -> list[tuple[str, str]]:
+    # Our own rules about meaning, as (field, message). The model has already checked the shape.
+    problems: list[tuple[str, str]] = []
     if not subscriber.email.endswith("@example.com"):
-        problems.append("email - must be at @example.com")
+        problems.append(("email", "must be at @example.com"))
     if subscriber.joined_on > run_date:
-        problems.append("joined_on - is after the run date")
+        problems.append(("joined_on", "is after the run date"))
     return problems
+
+
+def rejected(row: int, first_name: str, problems: list[Problem]) -> ImportResult:
+    reasons: list[str] = []
+    for problem in problems:
+        reasons.append(problem.field + " - " + problem.message)
+    return ImportResult(row=row, first_name=first_name, subscriber=None, problems=problems, reason="; ".join(reasons))
+
+
+def check_line(line: str, row: int, run_date: date) -> ImportResult:
+    # The only place that sees a raw row. It goes through Subscriber before anything uses it.
+    cells = line.split(",")
+    if len(cells) != 6:
+        return rejected(row, cells[0], [Problem(row=row, field="row", message="has " + str(len(cells)) + " cells, expected 6")])
+    values = {
+        "first_name": cells[0],
+        "last_name": cells[1],
+        "email": cells[2].lower(),
+        "group": cells[3],
+        "joined_on": cells[4],
+        "consent": cells[5],
+    }
+    problems: list[Problem] = []
+    try:
+        subscriber = Subscriber.model_validate(values)
+    except ValidationError as error:
+        for problem in error.errors():
+            problems.append(Problem(row=row, field=str(problem["loc"][0]), message=problem["msg"]))
+        return rejected(row, cells[0], problems)
+    for field, message in check_subscriber(subscriber, run_date):
+        problems.append(Problem(row=row, field=field, message=message))
+    if len(problems) > 0:
+        return rejected(row, cells[0], problems)
+    return ImportResult(row=row, first_name=cells[0], subscriber=subscriber, problems=[], reason="")
 
 
 def import_subscribers(path: str, run_date: date) -> list[ImportResult]:
     results: list[ImportResult] = []
-    for row in read_rows(path):
-        try:
-            subscriber = Subscriber.model_validate(row)
-            problems = check_subscriber(subscriber, run_date)
-            if len(problems) == 0:
-                results.append(ImportResult(first_name=row["first_name"], subscriber=subscriber, reason=""))
-            else:
-                results.append(ImportResult(first_name=row["first_name"], subscriber=None, reason="; ".join(problems)))
-        except ValidationError as error:
-            reasons: list[str] = []
-            for problem in error.errors():
-                reasons.append(str(problem["loc"][0]) + " - " + problem["msg"])
-            results.append(ImportResult(first_name=row["first_name"], subscriber=None, reason="; ".join(reasons)))
+    row = 1  # the header
+    for line in read_lines(path):
+        row = row + 1
+        results.append(check_line(line, row, run_date))
     return results
+
+
+def read_subscribers(path: str, run_date: date) -> SubscriberReport:
+    report = SubscriberReport(subscribers=[], problems=[])
+    for result in import_subscribers(path, run_date):
+        if result.subscriber is not None:
+            report.subscribers.append(result.subscriber)
+        report.problems = report.problems + result.problems
+    return report
 
 
 def count_total(subscribers: list[Subscriber]) -> int:

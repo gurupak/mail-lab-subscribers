@@ -2,4 +2,4 @@ from maillab.checks import check_issue, check_subject
 from maillab.dates import next_send
 from maillab.subscribers import count_groups, count_since, count_total
 from maillab.issue import Issue, read_issue
-from maillab.subscribers import ImportResult, Problem, Subscriber, SubscriberReport, check_subscriber, import_subscribers, read_subscribers
+from maillab.subscribers import ColumnsError, ImportResult, Problem, Subscriber, SubscriberReport, check_subscriber, import_subscribers, read_subscribers
