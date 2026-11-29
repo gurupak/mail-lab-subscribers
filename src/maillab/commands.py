@@ -1,3 +1,4 @@
+import json
 import sys
 from datetime import date
 from pathlib import Path
@@ -5,7 +6,7 @@ from pathlib import Path
 from maillab.checks import check_issue
 from maillab.dates import next_send
 from maillab.issue import read_issue
-from maillab.outbox import make_plan, write_plan
+from maillab.outbox import make_plan, read_plan, write_plan
 from maillab.subscribers import (
     ColumnsError,
     count_groups,
@@ -47,6 +48,7 @@ def main() -> None:
     since_days = 0
     strict = False
     dry_run = False
+    from_plan = False
     run_date = date.today()  # the only place that reads today's date
     words: list[str] = []  # not flags, like the file name after check or import
     i = 2
@@ -56,6 +58,9 @@ def main() -> None:
             i = i + 1
         elif sys.argv[i] == "--dry-run":
             dry_run = True  # write the plan, send nothing
+            i = i + 1
+        elif sys.argv[i] == "--from-plan":
+            from_plan = True  # check outbox/plan.json instead of building a new one
             i = i + 1
         elif sys.argv[i] == "--since-days":
             value = flag_value(i, "a whole number, like --since-days 30")
@@ -74,7 +79,7 @@ def main() -> None:
                 sys.exit(2)
             i = i + 2
         elif sys.argv[i].startswith("--"):
-            print(sys.argv[i] + " is not a flag Mail-Lab knows. Use --run-date, --since-days, --strict or --dry-run.")
+            print(sys.argv[i] + " is not a flag Mail-Lab knows. Use --run-date, --since-days, --strict, --dry-run or --from-plan.")
             sys.exit(2)
         else:
             words.append(sys.argv[i])
@@ -124,6 +129,17 @@ def main() -> None:
                     any_rejected = True
             if any_rejected:
                 sys.exit(1)
+        elif command == "send" and from_plan:
+            if not dry_run:
+                print("Real sending isn't built yet. Add --dry-run to check outbox/plan.json instead.")
+                sys.exit(2)
+            path = "outbox/plan.json"
+            plan_report = read_plan(Path(path))
+            if plan_report.plan is None or len(plan_report.problems) > 0:
+                for problem in plan_report.problems:
+                    print(problem)
+                sys.exit(1)
+            print(path + " is OK: " + str(len(plan_report.plan.entries)) + " entries for " + str(plan_report.plan.run_date))
         elif command == "send":
             path = file_argument(command, words)
             if not dry_run:
@@ -146,6 +162,9 @@ def main() -> None:
             plan = make_plan(issue, report.subscribers, run_date)
             write_plan(plan, Path("outbox/plan.json"))
             print("Wrote " + str(len(plan.entries)) + " entries to outbox/plan.json for " + str(run_date))
+    except json.JSONDecodeError:
+        print(path + " is not JSON. Write it again with: uv run maillab send <issue> --dry-run")
+        sys.exit(2)
     except FileNotFoundError as error:
         print("Can't find " + str(error.filename) + ". Check the path and try again.")
         sys.exit(2)
