@@ -99,18 +99,22 @@ def check_line(line: str, row: int, run_date: date) -> ImportResult:
     return ImportResult(row=row, first_name=cells[0], subscriber=subscriber, problems=[], reason="")
 
 
-def import_subscribers(path: str, run_date: date) -> list[ImportResult]:
+def import_subscribers(path: str, run_date: date, strict: bool = False) -> list[ImportResult]:
+    # strict: stop reading at the first rejected row.
     results: list[ImportResult] = []
     row = 1  # the header
     for line in read_lines(path):
         row = row + 1
-        results.append(check_line(line, row, run_date))
+        result = check_line(line, row, run_date)
+        results.append(result)
+        if strict and result.subscriber is None:
+            break
     return results
 
 
-def read_subscribers(path: str, run_date: date) -> SubscriberReport:
+def read_subscribers(path: str, run_date: date, strict: bool = False) -> SubscriberReport:
     report = SubscriberReport(subscribers=[], problems=[])
-    for result in import_subscribers(path, run_date):
+    for result in import_subscribers(path, run_date, strict):
         if result.subscriber is not None:
             report.subscribers.append(result.subscriber)
         report.problems = report.problems + result.problems

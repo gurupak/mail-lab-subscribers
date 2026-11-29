@@ -33,10 +33,14 @@ def main() -> None:
     if len(sys.argv) > 1:
         command = sys.argv[1]
         since_days = 0
+        strict = False
         run_date = date.today()  # the only place that reads today's date
         i = 2
         while i < len(sys.argv):
-            if sys.argv[i] == "--since-days":
+            if sys.argv[i] == "--strict":
+                strict = True  # stop at the first problem
+                i = i + 1
+            elif sys.argv[i] == "--since-days":
                 value = flag_value(i, "a whole number, like --since-days 30")
                 try:
                     since_days = int(value)
@@ -57,7 +61,12 @@ def main() -> None:
 
         try:
             if command == "subscribers":
-                report = read_subscribers("data/subscribers.csv", run_date)
+                report = read_subscribers("data/subscribers.csv", run_date, strict)
+                if strict and len(report.problems) > 0:
+                    # Don't print counts from a half-read file.
+                    for problem in report.problems:
+                        print("row " + str(problem.row) + ", " + problem.field + " - " + problem.message)
+                    sys.exit(1)
                 print("Total:", count_total(report.subscribers))
                 groups = count_groups(report.subscribers)
                 for group in sorted(groups):
@@ -83,7 +92,7 @@ def main() -> None:
                     sys.exit(1)
             elif command == "import":
                 any_rejected = False
-                for result in import_subscribers(file_argument(command), run_date):
+                for result in import_subscribers(file_argument(command), run_date, strict):
                     if result.subscriber is not None:
                         print("row " + str(result.row) + ", " + result.first_name + ": accepted")
                     else:
