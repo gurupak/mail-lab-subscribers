@@ -1,35 +1,54 @@
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 
-def read_rows(path: str) -> list[list[str]]:
+@dataclass
+class Subscriber:
+    first_name: str
+    last_name: str
+    email: str
+    group: str
+    joined_on: date
+    consent: str
+
+
+def read_subscribers(path: str) -> list[Subscriber]:
     with open(path) as file:
         text = file.read()
     lines = text.splitlines()
     header = lines[0]
-    rows = []
+    subscribers: list[Subscriber] = []
     for line in lines:
         if line != header:
-            rows.append(line.split(","))
-    return rows
+            cells = line.split(",")
+            subscribers.append(
+                Subscriber(
+                    first_name=cells[0],
+                    last_name=cells[1],
+                    email=cells[2],
+                    group=cells[3],
+                    joined_on=date.fromisoformat(cells[4]),
+                    consent=cells[5],
+                )
+            )
+    return subscribers
 
 
 def count_total(path: str) -> int:
-    return len(read_rows(path))
+    return len(read_subscribers(path))
 
 
 def count_groups(path: str) -> dict[str, int]:
     groups: dict[str, int] = {}
-    for row in read_rows(path):
-        group = row[3]
-        groups[group] = groups.get(group, 0) + 1
+    for subscriber in read_subscribers(path):
+        groups[subscriber.group] = groups.get(subscriber.group, 0) + 1
     return groups
 
 
 def count_since(path: str, run_date: date, days: int) -> int:
     start = run_date - timedelta(days=days)
     count = 0
-    for row in read_rows(path):
-        joined = date.fromisoformat(row[4])
-        if start <= joined and joined <= run_date:
+    for subscriber in read_subscribers(path):
+        if start <= subscriber.joined_on and subscriber.joined_on <= run_date:
             count = count + 1
     return count
