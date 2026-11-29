@@ -14,11 +14,12 @@ from maillab.subscribers import (
 )
 
 
-def file_argument(command: str) -> str:
-    if len(sys.argv) < 3 or sys.argv[2].startswith("--"):
+def file_argument(command: str, words: list[str]) -> str:
+    # words: everything after the command that is not a flag or a flag's value.
+    if len(words) == 0:
         print("Give a file to " + command + ", like: uv run maillab " + command + " <file>")
         sys.exit(2)
-    return sys.argv[2]
+    return words[0]
 
 
 def flag_value(i: int, needs: str) -> str:
@@ -35,6 +36,7 @@ def main() -> None:
         since_days = 0
         strict = False
         run_date = date.today()  # the only place that reads today's date
+        words: list[str] = []  # not flags, like the file name after check or import
         i = 2
         while i < len(sys.argv):
             if sys.argv[i] == "--strict":
@@ -56,8 +58,12 @@ def main() -> None:
                     print(value + " is not a real date. Give --run-date a date as YYYY-MM-DD, like 2026-11-20.")
                     sys.exit(2)
                 i = i + 2
+            elif sys.argv[i].startswith("--"):
+                print(sys.argv[i] + " is not a flag Mail-Lab knows. Use --run-date, --since-days or --strict.")
+                sys.exit(2)
             else:
-                i = i + 1  # not a flag, like the file name after check or import
+                words.append(sys.argv[i])
+                i = i + 1
 
         try:
             if command == "subscribers":
@@ -82,7 +88,7 @@ def main() -> None:
                 print("Run date:", run_date)
                 print("Next send:", next_send(run_date))
             elif command == "check":
-                issue = read_issue(file_argument(command))
+                issue = read_issue(file_argument(command, words))
                 problems = check_issue(issue)
                 if len(problems) == 0:
                     print("OK")
@@ -92,7 +98,7 @@ def main() -> None:
                     sys.exit(1)
             elif command == "import":
                 any_rejected = False
-                for result in import_subscribers(file_argument(command), run_date, strict):
+                for result in import_subscribers(file_argument(command, words), run_date, strict):
                     if result.subscriber is not None:
                         print("row " + str(result.row) + ", " + result.first_name + ": accepted")
                     else:
