@@ -1,6 +1,8 @@
 from dataclasses import dataclass
+from datetime import datetime
 
 import httpx
+from pydantic import BaseModel
 
 FROM = "onboarding@resend.dev"
 LOCAL_HOSTS = ["localhost", "127.0.0.1"]
@@ -8,6 +10,16 @@ LOCAL_HOSTS = ["localhost", "127.0.0.1"]
 
 class RefusedError(Exception):
     pass
+
+
+class BadAnswerError(Exception):
+    pass
+
+
+class EmailRecord(BaseModel):
+    id: str
+    status: str
+    created_at: datetime
 
 
 @dataclass
@@ -51,3 +63,11 @@ def get_status(client: httpx.Client, url: str, key: str, email_id: str) -> str:
         raise RefusedError(refusals[0])
     response = client.get(url + "/emails/" + email_id, headers={"Authorization": "Bearer " + key})
     return str(response.json().get("status", "unknown"))
+
+
+def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailRecord:
+    raise NotImplementedError("not written yet")  # stub
+
+
+def created_text(created_at: datetime) -> str:
+    raise NotImplementedError("not written yet")  # stub

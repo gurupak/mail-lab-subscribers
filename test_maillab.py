@@ -501,14 +501,17 @@ def test_lookalike_resend_dev_recipient_is_refused() -> None:
     assert len(maillab.check_recipient("x@resend.dev.evil.io")) == 1
 
 
-def fake_resend(seen: list[httpx.Request]) -> httpx.Client:
+GOOD_GET_ANSWER = {"id": "fake-1", "status": "delivered", "created_at": "2026-11-29T21:56:43.516Z"}
+
+
+def fake_resend(seen: list[httpx.Request], get_answer: dict[str, str] = GOOD_GET_ANSWER) -> httpx.Client:
     # A client whose "server" is this function: it records each request and answers
     # like the practice server. Nothing goes over the network.
     def answer(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         if request.method == "POST":
             return httpx.Response(200, json={"id": "fake-1"})
-        return httpx.Response(200, json={"id": "fake-1", "status": "delivered"})
+        return httpx.Response(200, json=get_answer)
 
     return httpx.Client(transport=httpx.MockTransport(answer))
 
@@ -583,3 +586,20 @@ def test_send_one_refuses_a_gmail_recipient() -> None:
     assert len(result.stdout.splitlines()) == 1
     assert "sara.ali@gmail.com" in result.stdout
     assert "Traceback" not in result.stderr
+
+
+def test_created_time_prints_in_utc_without_milliseconds() -> None:
+    record = maillab.get_email(fake_resend([]), "http://localhost:4000", "re_practice", "fake-1")
+    assert maillab.created_text(record.created_at) == "2026-11-29 21:56:43 UTC"
+
+
+def test_an_answer_without_created_at_is_a_bad_answer() -> None:
+    bad = False
+    message = ""
+    try:
+        maillab.get_email(fake_resend([], {"id": "fake-1", "status": "delivered"}), "http://localhost:4000", "re_practice", "fake-1")
+    except maillab.BadAnswerError as error:
+        bad = True
+        message = str(error)
+    assert bad
+    assert "created_at" in message
