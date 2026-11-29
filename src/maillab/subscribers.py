@@ -31,7 +31,7 @@ def read_rows(path: str) -> list[dict[str, str]]:
                 {
                     "first_name": cells[0],
                     "last_name": cells[1],
-                    "email": cells[2],
+                    "email": cells[2].lower(),
                     "group": cells[3],
                     "joined_on": cells[4],
                     "consent": cells[5],
