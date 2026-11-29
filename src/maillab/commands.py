@@ -10,7 +10,15 @@ import httpx
 from maillab.checks import check_issue
 from maillab.dates import next_send
 from maillab.issue import Issue, read_issue
-from maillab.mailer import BadAnswerError, check_address, check_recipient, created_text, get_email, send_email
+from maillab.mailer import (
+    BadAnswerError,
+    UnknownIdError,
+    check_address,
+    check_recipient,
+    created_text,
+    get_email,
+    send_email,
+)
 from maillab.outbox import fill, make_plan, read_plan, write_plan
 from maillab.subscribers import (
     ColumnsError,
@@ -26,6 +34,7 @@ from maillab.subscribers import (
 COMMANDS = ["subscribers", "next-send", "check", "import", "send", "send-one"]
 COMMAND_NAMES = "subscribers, next-send, check, import, send or send-one"
 FLAG_NAMES = "--run-date, --since-days, --strict, --dry-run, --from-plan or --to"
+START_SERVER = "npx emulate@0.12.3 start --service resend"
 
 
 @dataclass
@@ -231,6 +240,9 @@ def run_send_one(options: Options, url: str, key: str) -> None:
         except BadAnswerError as error:
             print(error)
             sys.exit(1)
+        except UnknownIdError as error:
+            print(error)
+            sys.exit(1)
         print("Email status:", record.status)
         print("Created at:", created_text(record.created_at))
 
@@ -260,7 +272,7 @@ def main() -> None:
     try:
         run(options, url, key)
     except httpx.ConnectError:
-        print("Can't reach the practice server at " + url + ". Is it running?")
+        print("The practice server is not running at " + url + ". Start it with: " + START_SERVER)
         sys.exit(2)
     except json.JSONDecodeError:
         print(options.path + " is not JSON. Write it again with: uv run maillab send <issue> --dry-run")

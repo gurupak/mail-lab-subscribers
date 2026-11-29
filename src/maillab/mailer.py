@@ -102,6 +102,8 @@ def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailR
     if len(refusals) > 0:
         raise RefusedError(refusals[0])
     response = client.get(url + "/emails/" + email_id, headers={"Authorization": "Bearer " + key})
+    if response.status_code == 404:
+        raise UnknownIdError("The practice server has no email with the id " + email_id + ".")
     try:
         return EmailRecord.model_validate(answer_body(response))
     except ValidationError as error:
