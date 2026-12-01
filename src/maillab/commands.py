@@ -54,6 +54,7 @@ from maillab.subscribers import (
 COMMANDS = ["subscribers", "next-send", "check", "import", "send", "send-one", "report"]
 COMMAND_NAMES = "subscribers, next-send, check, import, send, send-one or report"
 SENT_LOG = "outbox/sent.json"
+SEND_COMMAND = "uv run maillab send <issue> --latency 0.3"
 FLAG_NAMES = "--run-date, --since-days, --strict, --dry-run, --from-plan, --to, --latency or --at-once"
 START_SERVER = "npx emulate@0.12.3 start --service resend"
 
@@ -320,7 +321,14 @@ def send_whole_plan(options: Options, url: str, key: str, plan: Plan) -> None:
 
 def run_report(options: Options) -> None:
     options.path = SENT_LOG
-    report = read_sent_log(Path(options.path))
+    try:
+        report = read_sent_log(Path(options.path))
+    except FileNotFoundError:
+        print("No " + SENT_LOG + " yet. Send first: " + SEND_COMMAND)
+        sys.exit(2)
+    except json.JSONDecodeError:
+        print(SENT_LOG + " is not JSON. Send again to write it: " + SEND_COMMAND)
+        sys.exit(2)
     if report.log is None:
         for problem in report.problems:
             print(problem)

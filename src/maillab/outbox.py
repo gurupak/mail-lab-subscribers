@@ -160,10 +160,12 @@ def unknown_recipients(log: SentLog, subscribers: list[Subscriber]) -> list[str]
 
 def count_sent_groups(log: SentLog, subscribers: list[Subscriber]) -> dict[str, int]:
     # How many emails each group got: only the ones the server took (below 400).
+    # Every subscriber's group starts at 0, so a group that got nothing still shows.
     group_of: dict[str, str] = {}
+    groups: dict[str, int] = {}
     for subscriber in subscribers:
         group_of[subscriber.email] = subscriber.group
-    groups: dict[str, int] = {}
+        groups[subscriber.group] = 0
     for email in log.emails:
         if email.status < 400 and email.recipient in group_of:
             group = group_of[email.recipient]
