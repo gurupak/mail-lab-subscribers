@@ -779,6 +779,29 @@ def test_three_500s_stop_after_three_tries() -> None:
     assert message == "The practice server broke (500). Try again later."
 
 
+def test_three_timeouts_stop_with_one_sentence() -> None:
+    # A 4th try would succeed, so this checks the limit is reached and not passed.
+    seen: list[httpx.Request] = []
+    message = ""
+    try:
+        send_in_turn(seen, ["timeout", "timeout", "timeout", "200"])
+    except maillab.StatusError as error:
+        message = str(error)
+    assert len(seen) == 3
+    assert message == "The practice server did not answer in time. Try again later."
+
+
+def test_three_dropped_connections_stop_with_one_sentence() -> None:
+    seen: list[httpx.Request] = []
+    message = ""
+    try:
+        send_in_turn(seen, ["dropped", "dropped", "dropped", "200"])
+    except maillab.StatusError as error:
+        message = str(error)
+    assert len(seen) == 3
+    assert message == "The practice server dropped the connection. Try again later."
+
+
 def test_a_429_then_success_is_retried() -> None:
     seen: list[httpx.Request] = []
     sent = send_in_turn(seen, ["429", "200"])
