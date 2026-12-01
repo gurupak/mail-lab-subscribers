@@ -25,6 +25,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - The model checks that data has the right shape. Rules about meaning, like only @example.com addresses or no future dates, need their own checks and tests.
 - Fix only what means the same thing (like letter case in an email). Reject anything that needs a guess.
 - Rules that need outside information, like the run date, go in a check function, not the model.
+- A check that compares two fields skips when either one is missing or empty. The missing one is already reported by its own check.
 - Report every problem with its row. No traceback for a user's mistake.
 - Catch only errors a user can cause. Let our own bugs crash with a traceback.
 - Handle each status on purpose. Never retry a 4xx, except 429. Retry a 500, a 429 and no answer, up to 3 tries in all.
