@@ -26,6 +26,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Report every problem with its row. No traceback for a user's mistake.
 - Catch only errors a user can cause. Let our own bugs crash with a traceback.
 - Handle each status on purpose. Never retry a 4xx, except 429. Retry a 500, a 429 and no answer, up to 3 tries in all.
+- One email's failure never stops a send. Only a key problem (401, 403) stops it.
 - Every send carries an Idempotency-Key, the same on every try, so a retry never sends twice.
 - Check the status before reading the body. An error answer may not be JSON.
 - Send with a limit on how many at once.
