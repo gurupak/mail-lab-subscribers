@@ -12,6 +12,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Commit and push after every step.
 - Every change goes on a branch and arrives as a pull request.
 - A pull request shows its evidence: the real output of `uv run pytest`, `uv run pyright` and `uv run maillab check`, pasted into the template.
+- The checks must pass before a merge. The `checks` workflow runs them on every pull request, and main is protected so nothing merges without them.
 - Before merging, compare the pull request's file list with its description. Every changed file is named, and every number is checked.
 - Before merging, check that the test count in the evidence equals the last merged count plus the tests the diff adds, minus the tests it removes.
 - Never read today's date inside the logic. Pass the run date in. Only the command line may read today's date.
