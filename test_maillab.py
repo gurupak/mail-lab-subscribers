@@ -931,33 +931,111 @@ def test_send_at_once_never_runs_more_than_5() -> None:
     assert counts["most"] == 5
 
 
-def fake_resend_by_address() -> httpx.Client:
-    # A "server" that takes every email and answers id-<to>, so each id shows whose email it was.
+def fake_resend_by_address(refused: list[str]) -> httpx.Client:
+    # A "server" that answers id-<to>, so each id shows whose email it was.
+    # Addresses in refused get a 422 instead, which is never retried.
     def answer(request: httpx.Request) -> httpx.Response:
         to = json.loads(request.content)["to"]
+        if to in refused:
+            return httpx.Response(422, json={"message": "refused for the test"})
         return httpx.Response(200, json={"id": "id-" + to})
 
     return httpx.Client(transport=httpx.MockTransport(answer))
 
 
-def send_all_24_into(folder: Path) -> None:
+def send_all_24_into(folder: Path, refused: list[str]) -> None:
     # Sends issue 01 to all 24 subscribers through the fake, then writes folder/outbox/sent.json.
     plan, addresses = plan_for_issue_01()
-    results = maillab.send_plan(fake_resend_by_address(), "http://localhost:4000", "re_practice", plan, 0)
+    results = maillab.send_plan(fake_resend_by_address(refused), "http://localhost:4000", "re_practice", plan, 0)
     maillab.write_sent_log(maillab.make_sent_log(plan, results), folder / "outbox" / "sent.json")
 
 
+def run_report_in(folder: Path) -> subprocess.CompletedProcess[str]:
+    # Runs "maillab report" inside folder, with a copy of the subscribers.
+    (folder / "data").mkdir()
+    (folder / "data" / "subscribers.csv").write_text(Path("data/subscribers.csv").read_text())
+    return run_maillab_in(folder, ["report", "--run-date", "2026-12-07"])
+
+
+def change_sent_log(folder: Path, number: int, field: str, value: str) -> None:
+    # Changes one field of email number (1 is the first) in folder/outbox/sent.json, as if edited by hand.
+    sent_file = folder / "outbox" / "sent.json"
+    sent = json.loads(sent_file.read_text())
+    sent["emails"][number - 1][field] = value
+    sent_file.write_text(json.dumps(sent, indent=2))
+
+
 def test_send_writes_each_emails_id_recipient_and_status(tmp_path: Path) -> None:
-    send_all_24_into(tmp_path)
+    send_all_24_into(tmp_path, [])
     sent = json.loads((tmp_path / "outbox" / "sent.json").read_text())
     assert len(sent["emails"]) == 24
     assert sent["emails"][0] == {"id": "id-ayesha.khan@example.com", "recipient": "ayesha.khan@example.com", "status": 200}
 
 
 def test_report_after_sending_to_all_24_says_8_per_group_and_no_failures(tmp_path: Path) -> None:
-    send_all_24_into(tmp_path)
-    (tmp_path / "data").mkdir()
-    (tmp_path / "data" / "subscribers.csv").write_text(Path("data/subscribers.csv").read_text())
-    result = run_maillab_in(tmp_path, ["report", "--run-date", "2026-12-07"])
+    send_all_24_into(tmp_path, [])
+    result = run_report_in(tmp_path)
     assert result.stdout.splitlines() == ["daily-drinkers: 8", "gift-buyers: 8", "tea-curious: 8", "No failures."]
     assert result.returncode == 0
+
+
+def test_report_with_one_refused_email_counts_7_and_names_the_failure(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, ["tom.becker@example.com"])
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == [
+        "daily-drinkers: 8",
+        "gift-buyers: 7",
+        "tea-curious: 8",
+        "tom.becker@example.com - failed with status 422",
+    ]
+    assert result.returncode == 1
+
+
+def test_report_with_a_whole_group_refused_still_prints_it_with_0(tmp_path: Path) -> None:
+    # Every gift-buyer in the CSV, in the CSV's order.
+    gift_buyers: list[str] = []
+    for subscriber in maillab.read_subscribers(path, date.fromisoformat("2026-12-07")).subscribers:
+        if subscriber.group == "gift-buyers":
+            gift_buyers.append(subscriber.email)
+    send_all_24_into(tmp_path, gift_buyers)
+    result = run_report_in(tmp_path)
+    expected = ["daily-drinkers: 8", "gift-buyers: 0", "tea-curious: 8"]
+    for address in gift_buyers:
+        expected.append(address + " - failed with status 422")
+    assert len(gift_buyers) == 8
+    assert result.stdout.splitlines() == expected
+    assert result.returncode == 1
+
+
+def test_report_with_a_recipient_who_is_not_a_subscriber_names_it_and_prints_no_counts(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, [])
+    change_sent_log(tmp_path, 3, "recipient", "stranger@example.com")
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == ["email 3, recipient - stranger@example.com is not a subscriber"]
+    assert result.returncode == 1
+
+
+def test_report_with_a_status_that_is_not_a_number_names_email_1_status(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, [])
+    change_sent_log(tmp_path, 1, "status", "ok")
+    result = run_report_in(tmp_path)
+    lines = result.stdout.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("email 1, status - ")
+    assert result.returncode == 1
+
+
+def test_report_of_a_sent_log_that_is_not_json_says_send_again_and_exit_2(tmp_path: Path) -> None:
+    (tmp_path / "outbox").mkdir()
+    (tmp_path / "outbox" / "sent.json").write_text("not json")
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == ["outbox/sent.json is not JSON. Send again to write it: uv run maillab send <issue> --latency 0.3"]
+    assert result.returncode == 2
+    assert "Traceback" not in result.stderr
+
+
+def test_report_with_no_sent_log_yet_says_send_first_and_exit_2(tmp_path: Path) -> None:
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == ["No outbox/sent.json yet. Send first: uv run maillab send <issue> --latency 0.3"]
+    assert result.returncode == 2
+    assert "Traceback" not in result.stderr
