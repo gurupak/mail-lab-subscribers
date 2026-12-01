@@ -11,12 +11,18 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.3.3
       - name: uv sync
+        id: sync
         run: uv sync --locked
+      # Each check below runs whenever uv sync worked, even if an earlier check failed,
+      # so one run shows every check's result. The job still fails if any of them did.
       - name: pytest
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
         run: uv run pytest
       - name: pyright
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
         run: uv run pyright
       - name: maillab check on every issue
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
         # Checks every issue, even after one fails, then fails if any did.
         run: |
           failed=0
