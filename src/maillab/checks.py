@@ -21,6 +21,17 @@ def check_preview(issue: Issue) -> list[str]:
     return []
 
 
+def check_preview_repeats_subject(issue: Issue) -> list[str]:
+    # A missing or empty subject or preview is already reported above, so there is nothing to compare.
+    if issue.subject is None or issue.preview is None:
+        return []
+    if issue.subject == "" or issue.preview == "":
+        return []
+    if issue.preview.lower() == issue.subject.lower():
+        return ["preview repeats the subject"]
+    return []
+
+
 def check_greeting(issue: Issue) -> list[str]:
     if "{{first_name}}" in issue.body:
         return []
@@ -50,6 +61,7 @@ def check_issue(issue: Issue) -> list[str]:
     return (
         check_subject(issue)
         + check_preview(issue)
+        + check_preview_repeats_subject(issue)
         + check_greeting(issue)
         + check_link(issue)
         + check_footer(issue)
