@@ -1,0 +1,27 @@
+# Runs on every pull request. Branch protection on main requires this job to pass before a merge.
+name: checks
+
+on:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: uv sync
+        run: uv sync --locked
+      - name: pytest
+        run: uv run pytest
+      - name: pyright
+        run: uv run pyright
+      - name: maillab check on every issue
+        # Checks every issue, even after one fails, then fails if any did.
+        run: |
+          failed=0
+          for issue in issues/*.md; do
+            echo "== $issue"
+            uv run maillab check "$issue" || failed=1
+          done
+          exit $failed
