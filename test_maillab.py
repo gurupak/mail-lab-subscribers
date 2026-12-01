@@ -101,6 +101,42 @@ def test_preview_of_91_characters_is_too_long() -> None:
     assert maillab.check_issue(maillab.Issue(text)) == ["preview is too long"]
 
 
+def test_preview_same_as_subject_repeats_the_subject() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: PROCARMA Club opens Monday\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["preview repeats the subject"]
+
+
+def test_preview_same_as_subject_in_other_case_repeats_the_subject() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: procarma club opens monday\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["preview repeats the subject"]
+
+
 def test_greeting_without_first_name_is_a_problem() -> None:
     text = (
         "Subject: PROCARMA Club opens Monday\n"
