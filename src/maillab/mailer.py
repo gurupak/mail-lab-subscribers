@@ -7,7 +7,7 @@ from datetime import date, datetime
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
-from maillab.outbox import Entry, Plan, SentEmail, SentLog
+from maillab.outbox import NO_ANSWER, Entry, Plan, SentEmail, SentLog
 
 FROM = "onboarding@resend.dev"
 LOCAL_HOSTS = ["localhost", "127.0.0.1"]
@@ -140,6 +140,14 @@ def read_sent(response: httpx.Response, retries: list[Retry]) -> Sent:
     return Sent(status_code=response.status_code, id=created.id, message="", retries=retries)
 
 
+def kept_sent(response: httpx.Response, retries: list[Retry]) -> Sent:
+    # The last try of a send that keeps going: a 500 or a 429 comes back as a Sent, not a StatusError.
+    reason = retry_reason(response)
+    if reason != "":
+        return Sent(status_code=response.status_code, id="", message=reason, retries=retries)
+    return read_sent(response, retries)
+
+
 def email_json(to: str, subject: str, text: str) -> dict[str, str]:
     return {"from": FROM, "to": to, "subject": subject, "text": text}
 
@@ -153,7 +161,11 @@ def email_headers(key: str, idempotency_key: str) -> dict[str, str]:
     return {"Authorization": "Bearer " + key, "Idempotency-Key": idempotency_key}
 
 
-def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, text: str, idempotency_key: str, waits: list[int] = RETRY_WAITS) -> Sent:
+def send_email(
+    client: httpx.Client, url: str, key: str, to: str, subject: str, text: str, idempotency_key: str, waits: list[int] = RETRY_WAITS, keep_going: bool = False
+) -> Sent:
+    # keep_going: a 500, a 429 or no answer on the last try comes back as a Sent (status 0 for no answer),
+    # so a plan can go on to the next email. Without it they stop the send, as send-one wants.
     refuse_unsafe(url, to)
     retries: list[Retry] = []
     for wait in waits:
@@ -168,12 +180,23 @@ def send_email(client: httpx.Client, url: str, key: str, to: str, subject: str, 
             reason = DROPPED
         retries.append(Retry(try_number=len(retries) + 2, tries=len(waits) + 1, wait=wait, reason=reason))
         time.sleep(wait)
-    # The last try: whatever happens now goes out the way it always did.
-    response = client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
-    return read_sent(response, retries)
+    # The last try.
+    if not keep_going:
+        response = client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
+        return read_sent(response, retries)
+    try:
+        response = client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
+    except httpx.TimeoutException:
+        return Sent(status_code=NO_ANSWER, id="", message=TIMED_OUT, retries=retries)
+    except httpx.RemoteProtocolError:
+        return Sent(status_code=NO_ANSWER, id="", message=DROPPED, retries=retries)
+    return kept_sent(response, retries)
 
 
-async def send_email_async(client: httpx.AsyncClient, url: str, key: str, to: str, subject: str, text: str, idempotency_key: str, waits: list[int] = RETRY_WAITS) -> Sent:
+async def send_email_async(
+    client: httpx.AsyncClient, url: str, key: str, to: str, subject: str, text: str, idempotency_key: str, waits: list[int] = RETRY_WAITS, keep_going: bool = False
+) -> Sent:
+    # keep_going works as in send_email.
     refuse_unsafe(url, to)
     retries: list[Retry] = []
     for wait in waits:
@@ -188,22 +211,30 @@ async def send_email_async(client: httpx.AsyncClient, url: str, key: str, to: st
             reason = DROPPED
         retries.append(Retry(try_number=len(retries) + 2, tries=len(waits) + 1, wait=wait, reason=reason))
         await asyncio.sleep(wait)
-    # The last try: whatever happens now goes out the way it always did.
-    response = await client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
-    return read_sent(response, retries)
+    # The last try.
+    if not keep_going:
+        response = await client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
+        return read_sent(response, retries)
+    try:
+        response = await client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
+    except httpx.TimeoutException:
+        return Sent(status_code=NO_ANSWER, id="", message=TIMED_OUT, retries=retries)
+    except httpx.RemoteProtocolError:
+        return Sent(status_code=NO_ANSWER, id="", message=DROPPED, retries=retries)
+    return kept_sent(response, retries)
 
 
 def send_plan(client: httpx.Client, url: str, key: str, plan: Plan, latency: float) -> list[Sent]:
-    # One by one, waiting latency seconds before each request.
+    # One by one, waiting latency seconds before each request. One email's failure never stops it; a 401 or 403 does.
     results: list[Sent] = []
     for entry in plan.entries:
         time.sleep(latency)
-        results.append(send_email(client, url, key, entry.to, entry.subject, entry.text, make_idempotency_key(plan.run_date, entry.to)))
+        results.append(send_email(client, url, key, entry.to, entry.subject, entry.text, make_idempotency_key(plan.run_date, entry.to), keep_going=True))
     return results
 
 
 async def send_plan_at_once(client: httpx.AsyncClient, url: str, key: str, plan: Plan, latency: float, at_once: int) -> list[Sent]:
-    # At most at_once requests at a time; the results come back in the plan's order.
+    # At most at_once requests at a time; the results come back in the plan's order. Keeps going like send_plan.
     if at_once < 1:
         raise ValueError("at_once must be 1 or more, not " + str(at_once))
     limit = asyncio.Semaphore(at_once)
@@ -211,7 +242,7 @@ async def send_plan_at_once(client: httpx.AsyncClient, url: str, key: str, plan:
     async def send_entry(entry: Entry) -> Sent:
         async with limit:
             await asyncio.sleep(latency)
-            return await send_email_async(client, url, key, entry.to, entry.subject, entry.text, make_idempotency_key(plan.run_date, entry.to))
+            return await send_email_async(client, url, key, entry.to, entry.subject, entry.text, make_idempotency_key(plan.run_date, entry.to), keep_going=True)
 
     tasks: list[asyncio.Task[Sent]] = []
     for entry in plan.entries:
@@ -225,7 +256,7 @@ def make_sent_log(plan: Plan, results: list[Sent]) -> SentLog:
     number = 0
     for entry in plan.entries:
         sent = results[number]
-        emails.append(SentEmail(id=sent.id, recipient=entry.to, status=sent.status_code))
+        emails.append(SentEmail(id=sent.id, recipient=entry.to, status=sent.status_code, tries=len(sent.retries) + 1))
         number = number + 1
     return SentLog(emails=emails)
 

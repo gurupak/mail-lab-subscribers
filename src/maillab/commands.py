@@ -28,7 +28,9 @@ from maillab.mailer import (
     send_plan_at_once,
 )
 from maillab.outbox import (
+    NO_ANSWER,
     Plan,
+    SentEmail,
     check_plan,
     count_sent_groups,
     failed_sends,
@@ -36,6 +38,8 @@ from maillab.outbox import (
     make_plan,
     read_plan,
     read_sent_log,
+    retried_sends,
+    took_it,
     unknown_recipients,
     write_plan,
     write_sent_log,
@@ -307,9 +311,12 @@ def send_whole_plan(options: Options, url: str, key: str, plan: Plan) -> None:
         number = number + 1
         for line in retry_lines(number, sent):
             print(line)
-        if sent.status_code >= 400:
+        if not took_it(sent.status_code):
             refused = refused + 1
-            print("entry " + str(number) + ", to - the server refused it: " + sent.message)
+            if len(sent.retries) > 0:
+                print("entry " + str(number) + ", to - failed after " + str(len(sent.retries) + 1) + " tries: " + sent.message)
+            else:
+                print("entry " + str(number) + ", to - the server refused it: " + sent.message)
     how = "one by one"
     if options.at_once > 0:
         how = "at most " + str(options.at_once) + " at once"
@@ -317,6 +324,16 @@ def send_whole_plan(options: Options, url: str, key: str, plan: Plan) -> None:
     print("Wrote " + SENT_LOG + ". See it with: uv run maillab report")
     if refused > 0:
         sys.exit(1)
+
+
+def failure_line(email: SentEmail) -> str:
+    # lucas.moreau@example.com - failed with status 500 after 3 tries
+    line = email.recipient + " - failed with status " + str(email.status)
+    if email.status == NO_ANSWER:
+        line = email.recipient + " - failed with no answer"
+    if email.tries > 1:
+        line = line + " after " + str(email.tries) + " tries"
+    return line
 
 
 def run_report(options: Options) -> None:
@@ -347,12 +364,14 @@ def run_report(options: Options) -> None:
     groups = count_sent_groups(report.log, subscribers.subscribers)
     for group in sorted(groups):
         print(group + ": " + str(groups[group]))
+    for email in retried_sends(report.log):
+        print(email.recipient + " - sent on try " + str(email.tries))
     failed = failed_sends(report.log)
     if len(failed) == 0:
         print("No failures.")
         return
     for email in failed:
-        print(email.recipient + " - failed with status " + str(email.status))
+        print(failure_line(email))
     sys.exit(1)
 
 

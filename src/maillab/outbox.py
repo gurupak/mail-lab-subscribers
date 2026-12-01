@@ -10,6 +10,7 @@ from maillab.subscribers import Subscriber
 
 COMPANY_ADDRESS = "12 Leaf Lane, Portland, OR 97201"
 UNSUBSCRIBE_URL = "https://procarma.example/unsubscribe"
+NO_ANSWER = 0  # the status we write when the server never answered
 
 
 class Entry(BaseModel):
@@ -26,7 +27,8 @@ class Plan(BaseModel):
 class SentEmail(BaseModel):
     id: str  # "" when the server refused it
     recipient: EmailStr
-    status: int  # the status code of the server's last answer
+    status: int  # the status code of the server's last answer, or NO_ANSWER
+    tries: int  # how many tries it took: 1 when the first was enough
 
 
 class SentLog(BaseModel):
@@ -116,7 +118,7 @@ def read_plan(path: Path) -> PlanReport:
 def write_sent_log(log: SentLog, path: Path) -> None:
     emails: list[dict[str, str | int]] = []
     for email in log.emails:
-        emails.append({"id": email.id, "recipient": email.recipient, "status": email.status})
+        emails.append({"id": email.id, "recipient": email.recipient, "status": email.status, "tries": email.tries})
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps({"emails": emails}, indent=2) + "\n")
 
@@ -135,13 +137,27 @@ def read_sent_log(path: Path) -> SentLogReport:
     return SentLogReport(log=log, problems=[])
 
 
+def took_it(status: int) -> bool:
+    # The server took the email: it answered, and below 400.
+    return status != NO_ANSWER and status < 400
+
+
 def failed_sends(log: SentLog) -> list[SentEmail]:
-    # Every email the server did not take: status 400 and above.
+    # Every email the server did not take: no answer, or status 400 and above.
     failed: list[SentEmail] = []
     for email in log.emails:
-        if email.status >= 400:
+        if not took_it(email.status):
             failed.append(email)
     return failed
+
+
+def retried_sends(log: SentLog) -> list[SentEmail]:
+    # Every email the server took, but not on the first try.
+    retried: list[SentEmail] = []
+    for email in log.emails:
+        if took_it(email.status) and email.tries > 1:
+            retried.append(email)
+    return retried
 
 
 def unknown_recipients(log: SentLog, subscribers: list[Subscriber]) -> list[str]:
@@ -159,7 +175,7 @@ def unknown_recipients(log: SentLog, subscribers: list[Subscriber]) -> list[str]
 
 
 def count_sent_groups(log: SentLog, subscribers: list[Subscriber]) -> dict[str, int]:
-    # How many emails each group got: only the ones the server took (below 400).
+    # How many emails each group got: only the ones the server took.
     # Every subscriber's group starts at 0, so a group that got nothing still shows.
     group_of: dict[str, str] = {}
     groups: dict[str, int] = {}
@@ -167,7 +183,7 @@ def count_sent_groups(log: SentLog, subscribers: list[Subscriber]) -> dict[str, 
         group_of[subscriber.email] = subscriber.group
         groups[subscriber.group] = 0
     for email in log.emails:
-        if email.status < 400 and email.recipient in group_of:
+        if took_it(email.status) and email.recipient in group_of:
             group = group_of[email.recipient]
             groups[group] = groups.get(group, 0) + 1
     return groups
