@@ -148,6 +148,14 @@ def kept_sent(response: httpx.Response, retries: list[Retry]) -> Sent:
     return read_sent(response, retries)
 
 
+def no_answer(reason: str, retries: list[Retry], keep_going: bool) -> Sent:
+    # No answer on the last try. A plan that keeps going gets a Sent with status 0;
+    # anything else stops with one sentence, never a traceback.
+    if keep_going:
+        return Sent(status_code=NO_ANSWER, id="", message=reason, retries=retries)
+    raise StatusError(reason + " Try again later.")
+
+
 def email_json(to: str, subject: str, text: str) -> dict[str, str]:
     return {"from": FROM, "to": to, "subject": subject, "text": text}
 
@@ -181,16 +189,15 @@ def send_email(
         retries.append(Retry(try_number=len(retries) + 2, tries=len(waits) + 1, wait=wait, reason=reason))
         time.sleep(wait)
     # The last try.
-    if not keep_going:
-        response = client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
-        return read_sent(response, retries)
     try:
         response = client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
     except httpx.TimeoutException:
-        return Sent(status_code=NO_ANSWER, id="", message=TIMED_OUT, retries=retries)
+        return no_answer(TIMED_OUT, retries, keep_going)
     except httpx.RemoteProtocolError:
-        return Sent(status_code=NO_ANSWER, id="", message=DROPPED, retries=retries)
-    return kept_sent(response, retries)
+        return no_answer(DROPPED, retries, keep_going)
+    if keep_going:
+        return kept_sent(response, retries)
+    return read_sent(response, retries)
 
 
 async def send_email_async(
@@ -212,16 +219,15 @@ async def send_email_async(
         retries.append(Retry(try_number=len(retries) + 2, tries=len(waits) + 1, wait=wait, reason=reason))
         await asyncio.sleep(wait)
     # The last try.
-    if not keep_going:
-        response = await client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
-        return read_sent(response, retries)
     try:
         response = await client.post(url + "/emails", json=email_json(to, subject, text), headers=email_headers(key, idempotency_key))
     except httpx.TimeoutException:
-        return Sent(status_code=NO_ANSWER, id="", message=TIMED_OUT, retries=retries)
+        return no_answer(TIMED_OUT, retries, keep_going)
     except httpx.RemoteProtocolError:
-        return Sent(status_code=NO_ANSWER, id="", message=DROPPED, retries=retries)
-    return kept_sent(response, retries)
+        return no_answer(DROPPED, retries, keep_going)
+    if keep_going:
+        return kept_sent(response, retries)
+    return read_sent(response, retries)
 
 
 def send_plan(client: httpx.Client, url: str, key: str, plan: Plan, latency: float) -> list[Sent]:
