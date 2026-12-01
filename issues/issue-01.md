@@ -1,4 +1,4 @@
-Subject: PROCARMA Club opens Monday
+Subject: Your first PROCARMA Club box ships Monday
 Preview: Your monthly tea box, chosen by our blenders. Founding members get the first box free.
 
 Hi {{first_name}},
