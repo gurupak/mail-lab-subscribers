@@ -16,8 +16,9 @@ from maillab.mailer import (
     created_text,
     get_email,
     get_status,
+    make_sent_log,
     send_email,
     send_plan,
     send_plan_at_once,
 )
-from maillab.outbox import Plan, make_plan
+from maillab.outbox import Plan, SentEmail, SentLog, make_plan, read_sent_log, write_sent_log

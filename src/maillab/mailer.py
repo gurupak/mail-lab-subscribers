@@ -7,7 +7,7 @@ from datetime import date, datetime
 import httpx
 from pydantic import BaseModel, Field, ValidationError
 
-from maillab.outbox import Entry, Plan
+from maillab.outbox import Entry, Plan, SentEmail, SentLog
 
 FROM = "onboarding@resend.dev"
 LOCAL_HOSTS = ["localhost", "127.0.0.1"]
@@ -217,6 +217,17 @@ async def send_plan_at_once(client: httpx.AsyncClient, url: str, key: str, plan:
     for entry in plan.entries:
         tasks.append(asyncio.create_task(send_entry(entry)))
     return await asyncio.gather(*tasks)
+
+
+def make_sent_log(plan: Plan, results: list[Sent]) -> SentLog:
+    # results come back in the plan's order, so result N belongs to entry N.
+    emails: list[SentEmail] = []
+    number = 0
+    for entry in plan.entries:
+        sent = results[number]
+        emails.append(SentEmail(id=sent.id, recipient=entry.to, status=sent.status_code))
+        number = number + 1
+    return SentLog(emails=emails)
 
 
 def get_email(client: httpx.Client, url: str, key: str, email_id: str) -> EmailRecord:

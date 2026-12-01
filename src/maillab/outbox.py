@@ -23,6 +23,22 @@ class Plan(BaseModel):
     entries: list[Entry]
 
 
+class SentEmail(BaseModel):
+    id: str  # "" when the server refused it
+    recipient: EmailStr
+    status: int  # the status code of the server's last answer
+
+
+class SentLog(BaseModel):
+    emails: list[SentEmail]
+
+
+@dataclass
+class SentLogReport:
+    log: SentLog | None  # None when the model refused outbox/sent.json
+    problems: list[str]  # every problem, as "email N, field - message"
+
+
 @dataclass
 class PlanReport:
     plan: Plan | None  # None when the model refused the plan
@@ -56,9 +72,11 @@ def write_plan(plan: Plan, path: Path) -> None:
 
 
 def where(loc: tuple[int | str, ...]) -> str:
-    # ("entries", 0, "subject") -> "entry 1, subject"; ("run_date",) -> "run_date"
+    # ("entries", 0, "subject") -> "entry 1, subject"; ("emails", 2, "status") -> "email 3, status"; ("run_date",) -> "run_date"
     if len(loc) >= 3 and loc[0] == "entries":
         return "entry " + str(int(loc[1]) + 1) + ", " + str(loc[2])
+    if len(loc) >= 3 and loc[0] == "emails":
+        return "email " + str(int(loc[1]) + 1) + ", " + str(loc[2])
     if len(loc) == 0:
         return "plan"
     parts: list[str] = []
@@ -93,3 +111,61 @@ def read_plan(path: Path) -> PlanReport:
             problems.append(where(problem["loc"]) + " - " + problem["msg"])
         return PlanReport(plan=None, problems=problems)
     return PlanReport(plan=plan, problems=check_plan(plan))
+
+
+def write_sent_log(log: SentLog, path: Path) -> None:
+    emails: list[dict[str, str | int]] = []
+    for email in log.emails:
+        emails.append({"id": email.id, "recipient": email.recipient, "status": email.status})
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({"emails": emails}, indent=2) + "\n")
+
+
+def read_sent_log(path: Path) -> SentLogReport:
+    # A file we wrote is outside data once it's on disk: it goes back through SentLog.
+    # Text that is not JSON raises json.JSONDecodeError: that stops everything.
+    data = json.loads(path.read_text())
+    try:
+        log = SentLog.model_validate(data)
+    except ValidationError as error:
+        problems: list[str] = []
+        for problem in error.errors():
+            problems.append(where(problem["loc"]) + " - " + problem["msg"])
+        return SentLogReport(log=None, problems=problems)
+    return SentLogReport(log=log, problems=[])
+
+
+def failed_sends(log: SentLog) -> list[SentEmail]:
+    # Every email the server did not take: status 400 and above.
+    failed: list[SentEmail] = []
+    for email in log.emails:
+        if email.status >= 400:
+            failed.append(email)
+    return failed
+
+
+def unknown_recipients(log: SentLog, subscribers: list[Subscriber]) -> list[str]:
+    # A recipient who is not a subscriber has no group, so it can't be counted. We don't guess one.
+    addresses: list[str] = []
+    for subscriber in subscribers:
+        addresses.append(subscriber.email)
+    problems: list[str] = []
+    number = 0
+    for email in log.emails:
+        number = number + 1
+        if email.recipient not in addresses:
+            problems.append("email " + str(number) + ", recipient - " + email.recipient + " is not a subscriber")
+    return problems
+
+
+def count_sent_groups(log: SentLog, subscribers: list[Subscriber]) -> dict[str, int]:
+    # How many emails each group got: only the ones the server took (below 400).
+    group_of: dict[str, str] = {}
+    for subscriber in subscribers:
+        group_of[subscriber.email] = subscriber.group
+    groups: dict[str, int] = {}
+    for email in log.emails:
+        if email.status < 400 and email.recipient in group_of:
+            group = group_of[email.recipient]
+            groups[group] = groups.get(group, 0) + 1
+    return groups
