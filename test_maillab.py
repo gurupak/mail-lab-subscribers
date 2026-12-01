@@ -929,3 +929,35 @@ def test_send_at_once_never_runs_more_than_5() -> None:
     client = fake_async_resend(addresses[0], counts)
     asyncio.run(maillab.send_plan_at_once(client, "http://localhost:4000", "re_practice", plan, 0.01, 5))
     assert counts["most"] == 5
+
+
+def fake_resend_by_address() -> httpx.Client:
+    # A "server" that takes every email and answers id-<to>, so each id shows whose email it was.
+    def answer(request: httpx.Request) -> httpx.Response:
+        to = json.loads(request.content)["to"]
+        return httpx.Response(200, json={"id": "id-" + to})
+
+    return httpx.Client(transport=httpx.MockTransport(answer))
+
+
+def send_all_24_into(folder: Path) -> None:
+    # Sends issue 01 to all 24 subscribers through the fake, then writes folder/outbox/sent.json.
+    plan, addresses = plan_for_issue_01()
+    results = maillab.send_plan(fake_resend_by_address(), "http://localhost:4000", "re_practice", plan, 0)
+    maillab.write_sent_log(maillab.make_sent_log(plan, results), folder / "outbox" / "sent.json")
+
+
+def test_send_writes_each_emails_id_recipient_and_status(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path)
+    sent = json.loads((tmp_path / "outbox" / "sent.json").read_text())
+    assert len(sent["emails"]) == 24
+    assert sent["emails"][0] == {"id": "id-ayesha.khan@example.com", "recipient": "ayesha.khan@example.com", "status": 200}
+
+
+def test_report_after_sending_to_all_24_says_8_per_group_and_no_failures(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "subscribers.csv").write_text(Path("data/subscribers.csv").read_text())
+    result = run_maillab_in(tmp_path, ["report", "--run-date", "2026-12-07"])
+    assert result.stdout.splitlines() == ["daily-drinkers: 8", "gift-buyers: 8", "tea-curious: 8", "No failures."]
+    assert result.returncode == 0
