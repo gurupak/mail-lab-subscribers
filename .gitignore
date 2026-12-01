@@ -9,5 +9,5 @@ wheels/
 # Virtual environments
 .venv
 
-# Send plans written by maillab send --dry-run
+# What maillab send writes: plan.json (--dry-run) and sent.json (a real send)
 outbox/
