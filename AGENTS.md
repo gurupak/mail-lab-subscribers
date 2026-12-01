@@ -11,6 +11,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Never use a real person's email address. Use `@example.com` addresses, and `@resend.dev` for practice sends.
 - Commit and push after every step.
 - Every change goes on a branch and arrives as a pull request.
+- A pull request shows its evidence: the real output of `uv run pytest`, `uv run pyright` and `uv run maillab check`, pasted into the template.
 - Before merging, compare the pull request's file list with its description. Every changed file is named, and every number is checked.
 - Never read today's date inside the logic. Pass the run date in. Only the command line may read today's date.
 - The key and the address come from the environment. Sending works only against localhost.
