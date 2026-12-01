@@ -9,6 +9,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 
 - Use uv for everything: creating the project, adding packages, running code and tests.
 - Never use a real person's email address. Use `@example.com` addresses, and `@resend.dev` for practice sends.
+- Bad data that a test expects to be rejected may use an address outside @example.com. Say in the test that it's there on purpose.
 - Commit and push after every step.
 - Every change goes on a branch and arrives as a pull request.
 - A pull request shows its evidence: the real output of `uv run pytest`, `uv run pyright` and `uv run maillab check`, pasted into the template.
