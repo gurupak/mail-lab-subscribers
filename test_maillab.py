@@ -779,6 +779,29 @@ def test_three_500s_stop_after_three_tries() -> None:
     assert message == "The practice server broke (500). Try again later."
 
 
+def test_three_timeouts_stop_with_one_sentence() -> None:
+    # A 4th try would succeed, so this checks the limit is reached and not passed.
+    seen: list[httpx.Request] = []
+    message = ""
+    try:
+        send_in_turn(seen, ["timeout", "timeout", "timeout", "200"])
+    except maillab.StatusError as error:
+        message = str(error)
+    assert len(seen) == 3
+    assert message == "The practice server did not answer in time. Try again later."
+
+
+def test_three_dropped_connections_stop_with_one_sentence() -> None:
+    seen: list[httpx.Request] = []
+    message = ""
+    try:
+        send_in_turn(seen, ["dropped", "dropped", "dropped", "200"])
+    except maillab.StatusError as error:
+        message = str(error)
+    assert len(seen) == 3
+    assert message == "The practice server dropped the connection. Try again later."
+
+
 def test_a_429_then_success_is_retried() -> None:
     seen: list[httpx.Request] = []
     sent = send_in_turn(seen, ["429", "200"])
@@ -929,3 +952,200 @@ def test_send_at_once_never_runs_more_than_5() -> None:
     client = fake_async_resend(addresses[0], counts)
     asyncio.run(maillab.send_plan_at_once(client, "http://localhost:4000", "re_practice", plan, 0.01, 5))
     assert counts["most"] == 5
+
+
+def trouble_server(troubles: dict[str, list[str]]) -> httpx.MockTransport:
+    # A "server" that answers id-<to>, so each id shows whose email it was.
+    # An address in troubles first gets its answers in turn: a status like "500", or "timeout".
+    # When its list runs out it gets 200. A 422 is never retried, so ["422"] refuses it for good.
+    tries: dict[str, int] = {}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        to = json.loads(request.content)["to"]
+        tries[to] = tries.get(to, 0) + 1
+        answers = troubles.get(to, [])
+        if tries[to] <= len(answers):
+            next_answer = answers[tries[to] - 1]
+            if next_answer == "timeout":
+                raise httpx.ReadTimeout("timed out", request=request)
+            return httpx.Response(int(next_answer), json={"message": "trouble for the test"})
+        return httpx.Response(200, json={"id": "id-" + to})
+
+    return httpx.MockTransport(answer)
+
+
+def send_all_24_into(folder: Path, troubles: dict[str, list[str]]) -> None:
+    # Sends issue 01 to all 24 subscribers through the trouble server, then writes folder/outbox/sent.json.
+    plan, addresses = plan_for_issue_01()
+    client = httpx.Client(transport=trouble_server(troubles))
+    results = maillab.send_plan(client, "http://localhost:4000", "re_practice", plan, 0)
+    maillab.write_sent_log(maillab.make_sent_log(plan, results), folder / "outbox" / "sent.json")
+
+
+def run_report_in(folder: Path) -> subprocess.CompletedProcess[str]:
+    # Runs "maillab report" inside folder, with a copy of the subscribers.
+    (folder / "data").mkdir()
+    (folder / "data" / "subscribers.csv").write_text(Path("data/subscribers.csv").read_text())
+    return run_maillab_in(folder, ["report", "--run-date", "2026-12-07"])
+
+
+def change_sent_log(folder: Path, number: int, field: str, value: str) -> None:
+    # Changes one field of email number (1 is the first) in folder/outbox/sent.json, as if edited by hand.
+    sent_file = folder / "outbox" / "sent.json"
+    sent = json.loads(sent_file.read_text())
+    sent["emails"][number - 1][field] = value
+    sent_file.write_text(json.dumps(sent, indent=2))
+
+
+def test_send_writes_each_emails_id_recipient_and_status(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, {})
+    sent = json.loads((tmp_path / "outbox" / "sent.json").read_text())
+    assert len(sent["emails"]) == 24
+    assert sent["emails"][0] == {"id": "id-ayesha.khan@example.com", "recipient": "ayesha.khan@example.com", "status": 200, "tries": 1}
+
+
+def test_report_after_sending_to_all_24_says_8_per_group_and_no_failures(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, {})
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == ["daily-drinkers: 8", "gift-buyers: 8", "tea-curious: 8", "No failures."]
+    assert result.returncode == 0
+
+
+def test_report_with_one_refused_email_counts_7_and_names_the_failure(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, {"tom.becker@example.com": ["422"]})
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == [
+        "daily-drinkers: 8",
+        "gift-buyers: 7",
+        "tea-curious: 8",
+        "tom.becker@example.com - failed with status 422",
+    ]
+    assert result.returncode == 1
+
+
+def test_report_with_a_whole_group_refused_still_prints_it_with_0(tmp_path: Path) -> None:
+    # Every gift-buyer in the CSV, in the CSV's order.
+    gift_buyers: list[str] = []
+    troubles: dict[str, list[str]] = {}
+    for subscriber in maillab.read_subscribers(path, date.fromisoformat("2026-12-07")).subscribers:
+        if subscriber.group == "gift-buyers":
+            gift_buyers.append(subscriber.email)
+            troubles[subscriber.email] = ["422"]
+    send_all_24_into(tmp_path, troubles)
+    result = run_report_in(tmp_path)
+    expected = ["daily-drinkers: 8", "gift-buyers: 0", "tea-curious: 8"]
+    for address in gift_buyers:
+        expected.append(address + " - failed with status 422")
+    assert len(gift_buyers) == 8
+    assert result.stdout.splitlines() == expected
+    assert result.returncode == 1
+
+
+def test_report_with_a_recipient_who_is_not_a_subscriber_names_it_and_prints_no_counts(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, {})
+    change_sent_log(tmp_path, 3, "recipient", "stranger@example.com")
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == ["email 3, recipient - stranger@example.com is not a subscriber"]
+    assert result.returncode == 1
+
+
+def test_report_with_a_status_that_is_not_a_number_names_email_1_status(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, {})
+    change_sent_log(tmp_path, 1, "status", "ok")
+    result = run_report_in(tmp_path)
+    lines = result.stdout.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("email 1, status - ")
+    assert result.returncode == 1
+
+
+def test_report_of_a_sent_log_that_is_not_json_says_send_again_and_exit_2(tmp_path: Path) -> None:
+    (tmp_path / "outbox").mkdir()
+    (tmp_path / "outbox" / "sent.json").write_text("not json")
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == ["outbox/sent.json is not JSON. Send again to write it: uv run maillab send <issue> --latency 0.3"]
+    assert result.returncode == 2
+    assert "Traceback" not in result.stderr
+
+
+def test_report_with_no_sent_log_yet_says_send_first_and_exit_2(tmp_path: Path) -> None:
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == ["No outbox/sent.json yet. Send first: uv run maillab send <issue> --latency 0.3"]
+    assert result.returncode == 2
+    assert "Traceback" not in result.stderr
+
+
+LUCAS_ALWAYS_500 = {"lucas.moreau@example.com": ["500", "500", "500"]}  # a 4th try would be taken
+
+
+def test_send_keeps_going_after_an_email_fails_3_times(tmp_path: Path) -> None:
+    # The real waits, 1s then 2s, so this test takes 3 seconds.
+    send_all_24_into(tmp_path, LUCAS_ALWAYS_500)
+    emails = json.loads((tmp_path / "outbox" / "sent.json").read_text())["emails"]
+    assert len(emails) == 24
+    assert emails[3] == {"id": "", "recipient": "lucas.moreau@example.com", "status": 500, "tries": 3}
+    assert emails[4]["status"] == 200
+    assert emails[4]["tries"] == 1
+
+
+def test_report_after_an_email_fails_3_times_counts_7_and_says_after_3_tries(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, LUCAS_ALWAYS_500)
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == [
+        "daily-drinkers: 8",
+        "gift-buyers: 8",
+        "tea-curious: 7",
+        "lucas.moreau@example.com - failed with status 500 after 3 tries",
+    ]
+    assert result.returncode == 1
+
+
+def test_report_after_no_answer_3_times_says_failed_with_no_answer(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, {"lucas.moreau@example.com": ["timeout", "timeout", "timeout"]})
+    emails = json.loads((tmp_path / "outbox" / "sent.json").read_text())["emails"]
+    assert emails[3] == {"id": "", "recipient": "lucas.moreau@example.com", "status": 0, "tries": 3}
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == [
+        "daily-drinkers: 8",
+        "gift-buyers: 8",
+        "tea-curious: 7",
+        "lucas.moreau@example.com - failed with no answer after 3 tries",
+    ]
+    assert result.returncode == 1
+
+
+def test_report_lists_an_email_that_was_sent_on_a_retry(tmp_path: Path) -> None:
+    send_all_24_into(tmp_path, {"priya.nair@example.com": ["500"]})
+    result = run_report_in(tmp_path)
+    assert result.stdout.splitlines() == [
+        "daily-drinkers: 8",
+        "gift-buyers: 8",
+        "tea-curious: 8",
+        "priya.nair@example.com - sent on try 2",
+        "No failures.",
+    ]
+    assert result.returncode == 0
+
+
+def test_send_at_once_keeps_going_after_an_email_fails_3_times() -> None:
+    plan, addresses = plan_for_issue_01()
+    client = httpx.AsyncClient(transport=trouble_server(LUCAS_ALWAYS_500))
+    results = asyncio.run(maillab.send_plan_at_once(client, "http://localhost:4000", "re_practice", plan, 0, 5))
+    assert len(results) == 24
+    assert results[3].status_code == 500
+    assert len(results[3].retries) == 2
+    assert results[4].status_code == 200
+
+
+def test_send_plan_stops_at_a_401() -> None:
+    # A key problem fails every email the same way, so the send stops at the first one.
+    plan, addresses = plan_for_issue_01()
+    seen: list[httpx.Request] = []
+    client = fake_resend(seen, post_status=401, post_answer={"message": "Missing API key"})
+    stopped = False
+    try:
+        maillab.send_plan(client, "http://localhost:4000", "re_practice", plan, 0)
+    except maillab.StatusError:
+        stopped = True
+    assert stopped
+    assert len(seen) == 1

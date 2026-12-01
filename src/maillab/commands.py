@@ -22,11 +22,28 @@ from maillab.mailer import (
     created_text,
     get_email,
     make_idempotency_key,
+    make_sent_log,
     send_email,
     send_plan,
     send_plan_at_once,
 )
-from maillab.outbox import Plan, check_plan, fill, make_plan, read_plan, write_plan
+from maillab.outbox import (
+    NO_ANSWER,
+    Plan,
+    SentEmail,
+    check_plan,
+    count_sent_groups,
+    failed_sends,
+    fill,
+    make_plan,
+    read_plan,
+    read_sent_log,
+    retried_sends,
+    took_it,
+    unknown_recipients,
+    write_plan,
+    write_sent_log,
+)
 from maillab.subscribers import (
     ColumnsError,
     Problem,
@@ -38,8 +55,10 @@ from maillab.subscribers import (
 )
 
 
-COMMANDS = ["subscribers", "next-send", "check", "import", "send", "send-one"]
-COMMAND_NAMES = "subscribers, next-send, check, import, send or send-one"
+COMMANDS = ["subscribers", "next-send", "check", "import", "send", "send-one", "report"]
+COMMAND_NAMES = "subscribers, next-send, check, import, send, send-one or report"
+SENT_LOG = "outbox/sent.json"
+SEND_COMMAND = "uv run maillab send <issue> --latency 0.3"
 FLAG_NAMES = "--run-date, --since-days, --strict, --dry-run, --from-plan, --to, --latency or --at-once"
 START_SERVER = "npx emulate@0.12.3 start --service resend"
 
@@ -285,21 +304,75 @@ def send_whole_plan(options: Options, url: str, key: str, plan: Plan) -> None:
         print(error)
         sys.exit(1)
     seconds = time.perf_counter() - start
+    write_sent_log(make_sent_log(plan, results), Path(SENT_LOG))
     refused = 0
     number = 0
     for sent in results:
         number = number + 1
         for line in retry_lines(number, sent):
             print(line)
-        if sent.status_code >= 400:
+        if not took_it(sent.status_code):
             refused = refused + 1
-            print("entry " + str(number) + ", to - the server refused it: " + sent.message)
+            if len(sent.retries) > 0:
+                print("entry " + str(number) + ", to - failed after " + str(len(sent.retries) + 1) + " tries: " + sent.message)
+            else:
+                print("entry " + str(number) + ", to - the server refused it: " + sent.message)
     how = "one by one"
     if options.at_once > 0:
         how = "at most " + str(options.at_once) + " at once"
     print("Sent " + str(len(results) - refused) + " of " + str(len(results)) + " emails " + how + " in " + str(round(seconds, 2)) + " seconds.")
+    print("Wrote " + SENT_LOG + ". See it with: uv run maillab report")
     if refused > 0:
         sys.exit(1)
+
+
+def failure_line(email: SentEmail) -> str:
+    # lucas.moreau@example.com - failed with status 500 after 3 tries
+    line = email.recipient + " - failed with status " + str(email.status)
+    if email.status == NO_ANSWER:
+        line = email.recipient + " - failed with no answer"
+    if email.tries > 1:
+        line = line + " after " + str(email.tries) + " tries"
+    return line
+
+
+def run_report(options: Options) -> None:
+    options.path = SENT_LOG
+    try:
+        report = read_sent_log(Path(options.path))
+    except FileNotFoundError:
+        print("No " + SENT_LOG + " yet. Send first: " + SEND_COMMAND)
+        sys.exit(2)
+    except json.JSONDecodeError:
+        print(SENT_LOG + " is not JSON. Send again to write it: " + SEND_COMMAND)
+        sys.exit(2)
+    if report.log is None:
+        for problem in report.problems:
+            print(problem)
+        sys.exit(1)
+    options.path = "data/subscribers.csv"
+    subscribers = read_subscribers(options.path, options.run_date)
+    if len(subscribers.problems) > 0:
+        # Bad subscribers would give wrong groups.
+        print_row_problems(subscribers.problems)
+        sys.exit(1)
+    unknown = unknown_recipients(report.log, subscribers.subscribers)
+    if len(unknown) > 0:
+        for problem in unknown:
+            print(problem)
+        sys.exit(1)
+    groups = count_sent_groups(report.log, subscribers.subscribers)
+    for group in sorted(groups):
+        print(group + ": " + str(groups[group]))
+    for email in retried_sends(report.log):
+        print(email.recipient + " - sent on try " + str(email.tries))
+    failed = failed_sends(report.log)
+    if len(failed) == 0:
+        print("No failures.")
+        return
+    for email in failed:
+        print(failure_line(email))
+    sys.exit(1)
 
 
 def run_send_one(options: Options, url: str, key: str) -> None:
@@ -358,6 +431,8 @@ def run(options: Options, url: str, key: str) -> None:
         run_send(options, url, key)
     elif options.command == "send-one":
         run_send_one(options, url, key)
+    elif options.command == "report":
+        run_report(options)
 
 
 def main() -> None:

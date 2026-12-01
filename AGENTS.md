@@ -10,6 +10,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Use uv for everything: creating the project, adding packages, running code and tests.
 - Never use a real person's email address. Use `@example.com` addresses, and `@resend.dev` for practice sends.
 - Commit and push after every step.
+- Every change goes on a branch and arrives as a pull request.
 - Never read today's date inside the logic. Pass the run date in. Only the command line may read today's date.
 - The key and the address come from the environment. Sending works only against localhost.
 - Guards go inside the function that does the risky thing, not only in the command.
@@ -25,6 +26,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Report every problem with its row. No traceback for a user's mistake.
 - Catch only errors a user can cause. Let our own bugs crash with a traceback.
 - Handle each status on purpose. Never retry a 4xx, except 429. Retry a 500, a 429 and no answer, up to 3 tries in all.
+- One email's failure never stops a send. Only a key problem (401, 403) stops it.
 - Every send carries an Idempotency-Key, the same on every try, so a retry never sends twice.
 - Check the status before reading the body. An error answer may not be JSON.
 - Send with a limit on how many at once.
@@ -44,6 +46,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Expected answers come from me or the data, never from running the code and copying its output. Pick answers that also test the edges.
 - Every new test must fail before the code exists. A test that passes straight away proves nothing.
 - If a test needs a new piece, stop and ask before writing the code.
+- Write no code for a case that has no test yet. Name the case and ask for its expected answer first.
 
 ## Testing
 
