@@ -155,7 +155,25 @@ def test_greeting_without_first_name_is_a_problem() -> None:
     assert maillab.check_issue(maillab.Issue(text)) == ["greeting has no {{first_name}}"]
 
 
-def test_two_links_is_a_problem_even_with_http() -> None:
+def test_http_link_is_not_https() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders. Founding members get the first box free.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](http://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["link is not https"]
+
+
+def test_two_links_one_http_are_two_problems() -> None:
     text = (
         "Subject: PROCARMA Club opens Monday\n"
         + "Preview: Your monthly tea box, chosen by our blenders. Founding members get the first box free.\n"
@@ -172,7 +190,27 @@ def test_two_links_is_a_problem_even_with_http() -> None:
         + "You're getting this because you joined the PROCARMA waitlist.\n"
         + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
     )
-    assert maillab.check_issue(maillab.Issue(text)) == ["more than one link"]
+    assert maillab.check_issue(maillab.Issue(text)) == ["more than one link", "link is not https"]
+
+
+def test_two_http_links_are_three_problems() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders. Founding members get the first box free.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](http://procarma.example/procarma-club)\n"
+        + "\n"
+        + "[See this month's teas](http://procarma.example/teas)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["more than one link", "link is not https", "link is not https"]
 
 
 def test_no_greeting_and_no_footer_are_two_problems() -> None:
