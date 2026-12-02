@@ -14,6 +14,7 @@ The `checks` workflow runs `uv run pytest`, `uv run pyright` and `uv run maillab
 - [ ] Every changed file is named in the description, and the description names no file that didn't change. Compare with `gh pr diff <N> --name-only`.
 - [ ] Every number in the description is checked against its source, not trusted.
 - [ ] The test count in the evidence equals the last merged count, plus the tests the diff adds, minus the tests it removes.
+- [ ] A bad merge is undone with a revert pull request, then the test that would have caught it is added. When a pull request adds that test, check that it fails on the change that was reverted.
 - [ ] The evidence is the real output of `uv run pytest`, `uv run pyright` and `uv run maillab check`, pasted into the template. Not typed by hand or copied from an older run. It should match the `checks` run on this pull request.
 - [ ] The change is on its own branch and arrives as a pull request. Each step was committed and pushed.
 - [ ] If AGENTS.md changed, the user decided the new rule.
