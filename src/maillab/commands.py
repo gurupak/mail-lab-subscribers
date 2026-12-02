@@ -19,6 +19,7 @@ from maillab.mailer import (
     UnknownIdError,
     check_address,
     check_recipient,
+    check_tool_call,
     created_text,
     get_email,
     make_idempotency_key,
@@ -55,11 +56,11 @@ from maillab.subscribers import (
 )
 
 
-COMMANDS = ["subscribers", "next-send", "check", "import", "send", "send-one", "report"]
-COMMAND_NAMES = "subscribers, next-send, check, import, send, send-one or report"
+COMMANDS = ["subscribers", "next-send", "check", "import", "send", "send-one", "report", "guard"]
+COMMAND_NAMES = "subscribers, next-send, check, import, send, send-one, report or guard"
 SENT_LOG = "outbox/sent.json"
 SEND_COMMAND = "uv run maillab send <issue> --latency 0.3"
-FLAG_NAMES = "--run-date, --since-days, --strict, --dry-run, --from-plan, --to, --latency or --at-once"
+FLAG_NAMES = "--run-date, --since-days, --strict, --dry-run, --from-plan, --to, --subscribers, --latency or --at-once"
 START_SERVER = "npx emulate@0.12.3 start --service resend"
 
 
@@ -75,6 +76,7 @@ class Options:
     latency: float | None  # None when --latency is not given: real sending needs it
     at_once: int  # 0 means one by one
     words: list[str]  # not flags, like the file name after check or import
+    subscribers: str  # the subscribers file: data/subscribers.csv unless --subscribers names another
     path: str  # the file being read right now, for error sentences
 
 
@@ -112,6 +114,7 @@ def read_options() -> Options:
         latency=None,
         at_once=0,
         words=[],
+        subscribers="data/subscribers.csv",
         path="data/subscribers.csv",
     )
     i = 2
@@ -127,6 +130,9 @@ def read_options() -> Options:
             i = i + 1
         elif sys.argv[i] == "--to":
             options.to = flag_value(i, "an address, like --to delivered@resend.dev")
+            i = i + 2
+        elif sys.argv[i] == "--subscribers":
+            options.subscribers = flag_value(i, "a file, like --subscribers data/subscribers.csv")
             i = i + 2
         elif sys.argv[i] == "--since-days":
             value = flag_value(i, "a whole number, like --since-days 30")
@@ -193,6 +199,7 @@ def read_checked_issue(options: Options) -> Issue:
 
 
 def run_subscribers(options: Options) -> None:
+    options.path = options.subscribers
     report = read_subscribers(options.path, options.run_date, options.strict)
     if options.strict and len(report.problems) > 0:
         # Don't print counts from a half-read file.
@@ -256,7 +263,7 @@ def run_send(options: Options, url: str, key: str) -> None:
         print(refusals[0])
         sys.exit(2)
     issue = read_checked_issue(options)  # check first: a failing issue writes no plan
-    options.path = "data/subscribers.csv"
+    options.path = options.subscribers
     report = read_subscribers(options.path, options.run_date)
     if len(report.problems) > 0:
         # Bad subscribers write no plan either.
@@ -350,7 +357,7 @@ def run_report(options: Options) -> None:
         for problem in report.problems:
             print(problem)
         sys.exit(1)
-    options.path = "data/subscribers.csv"
+    options.path = options.subscribers
     subscribers = read_subscribers(options.path, options.run_date)
     if len(subscribers.problems) > 0:
         # Bad subscribers would give wrong groups.
@@ -386,7 +393,7 @@ def run_send_one(options: Options, url: str, key: str) -> None:
         sys.exit(2)
     issue = read_checked_issue(options)
     first_name = "Friend"  # unless --to is one of our subscribers
-    options.path = "data/subscribers.csv"
+    options.path = options.subscribers
     for subscriber in read_subscribers(options.path, options.run_date).subscribers:
         if subscriber.email == options.to:
             first_name = subscriber.first_name
@@ -416,6 +423,15 @@ def run_send_one(options: Options, url: str, key: str) -> None:
         print("Created at:", created_text(record.created_at))
 
 
+def run_guard() -> None:
+    # A Claude Code hook: the tool call comes on standard input, and exit 2 blocks it.
+    refusals = check_tool_call(sys.stdin.read())
+    for refusal in refusals:
+        print(refusal, file=sys.stderr)
+    if len(refusals) > 0:
+        sys.exit(2)
+
+
 def run(options: Options, url: str, key: str) -> None:
     if options.command == "subscribers":
         run_subscribers(options)
@@ -433,6 +449,8 @@ def run(options: Options, url: str, key: str) -> None:
         run_send_one(options, url, key)
     elif options.command == "report":
         run_report(options)
+    elif options.command == "guard":
+        run_guard()
 
 
 def main() -> None:

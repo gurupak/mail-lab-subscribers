@@ -1223,3 +1223,146 @@ def test_send_plan_stops_at_a_401() -> None:
         stopped = True
     assert stopped
     assert len(seen) == 1
+
+
+# Three rows copied from data/subscribers.csv: two tea-curious (Ayesha, Lucas) and one gift-buyer (Tom).
+FEW_SUBSCRIBERS = (
+    "first_name,last_name,email,group,joined_on,consent\n"
+    + "Ayesha,Khan,ayesha.khan@example.com,tea-curious,2026-09-14,waitlist form\n"
+    + "Tom,Becker,tom.becker@example.com,gift-buyers,2026-09-22,waitlist form\n"
+    + "Lucas,Moreau,lucas.moreau@example.com,tea-curious,2026-08-17,waitlist form\n"
+)
+
+
+def test_subscribers_counts_the_file_given_with_subscribers(tmp_path: Path) -> None:
+    (tmp_path / "few.csv").write_text(FEW_SUBSCRIBERS)
+    result = run_maillab_in(tmp_path, ["subscribers", "--subscribers", "few.csv", "--run-date", "2026-12-07"])
+    assert result.stdout.splitlines() == ["Total: 3", "gift-buyers: 1", "tea-curious: 2"]
+    assert result.returncode == 0
+
+
+def test_send_dry_run_plans_for_the_file_given_with_subscribers(tmp_path: Path) -> None:
+    # run_send_in also copies all 24 subscribers into data/, so 3 entries means --subscribers won.
+    (tmp_path / "few.csv").write_text(FEW_SUBSCRIBERS)
+    run_send_in(tmp_path, Path("issues/issue-01.md").read_text(), ["--dry-run", "--run-date", "2026-12-07", "--subscribers", "few.csv"])
+    plan = json.loads((tmp_path / "outbox" / "plan.json").read_text())
+    recipients: list[str] = []
+    for entry in plan["entries"]:
+        recipients.append(entry["to"])
+    assert recipients == ["ayesha.khan@example.com", "tom.becker@example.com", "lucas.moreau@example.com"]
+
+
+def test_send_one_reads_the_file_given_with_subscribers(tmp_path: Path) -> None:
+    # Port 1 has no server, so nothing can be sent. Reading the missing file stops it first.
+    env = dict(os.environ)
+    env["RESEND_API_URL"] = "http://localhost:1"
+    missing = str(tmp_path / "nowhere.csv")
+    result = subprocess.run(
+        ["uv", "run", "maillab", "send-one", "issues/issue-01.md", "--to", "delivered@resend.dev", "--subscribers", missing],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert result.returncode == 2
+    assert "nowhere.csv" in result.stdout
+    assert "localhost:1" not in result.stdout
+    assert "Traceback" not in result.stderr
+
+
+def test_report_groups_by_the_file_given_with_subscribers(tmp_path: Path) -> None:
+    (tmp_path / "few.csv").write_text(FEW_SUBSCRIBERS)
+    (tmp_path / "outbox").mkdir()
+    emails: list[dict[str, object]] = []
+    for address in ["ayesha.khan@example.com", "tom.becker@example.com", "lucas.moreau@example.com"]:
+        emails.append({"id": "id-" + address, "recipient": address, "status": 200, "tries": 1})
+    (tmp_path / "outbox" / "sent.json").write_text(json.dumps({"emails": emails}))
+    result = run_maillab_in(tmp_path, ["report", "--run-date", "2026-12-07", "--subscribers", "few.csv"])
+    assert result.stdout.splitlines() == ["gift-buyers: 1", "tea-curious: 2", "No failures."]
+    assert result.returncode == 0
+
+
+def run_guard_on(text: str) -> subprocess.CompletedProcess[str]:
+    # Runs "maillab guard" and sends text on its standard input, the way a Claude Code hook does.
+    return subprocess.run(["uv", "run", "maillab", "guard"], input=text, capture_output=True, text=True)
+
+
+def run_guard(tool_name: str, tool_input: dict[str, object]) -> subprocess.CompletedProcess[str]:
+    # A PreToolUse hook's tool call, as Claude Code sends it.
+    call = {"session_id": "test", "hook_event_name": "PreToolUse", "tool_name": tool_name, "tool_input": tool_input}
+    return run_guard_on(json.dumps(call))
+
+
+def test_guard_blocks_a_real_persons_address() -> None:
+    # sara.ali@gmail.com is outside @example.com on purpose: the guard must reject it.
+    result = run_guard("mcp__resend__send-email", {"from": "onboarding@resend.dev", "to": ["sara.ali@gmail.com"], "subject": "Hi", "text": "Hi"})
+    assert result.returncode == 2
+    assert result.stderr.splitlines() == ["sara.ali@gmail.com is not at @example.com or @resend.dev, so it will not be sent to."]
+
+
+def test_guard_allows_a_resend_dev_address() -> None:
+    result = run_guard("mcp__resend__send-email", {"from": "onboarding@resend.dev", "to": ["delivered@resend.dev"], "subject": "Hi", "text": "Hi"})
+    assert result.returncode == 0
+    assert result.stderr == ""
+
+
+def test_guard_allows_another_tool() -> None:
+    result = run_guard("Bash", {"command": "ls"})
+    assert result.returncode == 0
+    assert result.stderr == ""
+
+
+def test_guard_reports_every_bad_cc_and_bcc_address() -> None:
+    # Both addresses are outside @example.com on purpose: the guard must reject them.
+    tool_input: dict[str, object] = {
+        "from": "onboarding@resend.dev",
+        "to": ["delivered@resend.dev"],
+        "cc": ["sara.ali@gmail.com"],
+        "bcc": ["omar.farooq@yahoo.com"],
+        "subject": "Hi",
+        "text": "Hi",
+    }
+    result = run_guard("mcp__resend__send-email", tool_input)
+    assert result.returncode == 2
+    assert result.stderr.splitlines() == [
+        "sara.ali@gmail.com is not at @example.com or @resend.dev, so it will not be sent to.",
+        "omar.farooq@yahoo.com is not at @example.com or @resend.dev, so it will not be sent to.",
+    ]
+
+
+def test_guard_checks_every_email_in_a_batch() -> None:
+    # sara.ali@gmail.com is outside @example.com on purpose: the guard must reject it.
+    emails = [
+        {"from": "onboarding@resend.dev", "to": ["delivered@resend.dev"], "subject": "Hi", "text": "Hi"},
+        {"from": "onboarding@resend.dev", "to": ["sara.ali@gmail.com"], "subject": "Hi", "text": "Hi"},
+    ]
+    result = run_guard("send-batch-emails", {"emails": emails})
+    assert result.returncode == 2
+    assert result.stderr.splitlines() == ["sara.ali@gmail.com is not at @example.com or @resend.dev, so it will not be sent to."]
+
+
+def test_guard_blocks_input_that_is_not_json() -> None:
+    result = run_guard_on("not json")
+    assert result.returncode == 2
+    assert len(result.stderr.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_guard_blocks_a_to_that_is_not_a_list() -> None:
+    result = run_guard("mcp__resend__send-email", {"from": "onboarding@resend.dev", "to": "delivered@resend.dev", "subject": "Hi", "text": "Hi"})
+    assert result.returncode == 2
+    assert len(result.stderr.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_guard_blocks_json_that_is_not_a_tool_call() -> None:
+    result = run_guard_on("{}")
+    assert result.returncode == 2
+    assert len(result.stderr.splitlines()) == 1
+    assert "Traceback" not in result.stderr
+
+
+def test_guard_blocks_a_batch_whose_emails_is_not_a_list() -> None:
+    result = run_guard("send-batch-emails", {"emails": "delivered@resend.dev"})
+    assert result.returncode == 2
+    assert len(result.stderr.splitlines()) == 1
+    assert "Traceback" not in result.stderr
