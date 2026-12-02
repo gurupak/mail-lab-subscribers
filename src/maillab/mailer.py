@@ -110,6 +110,58 @@ def check_recipient(to: str) -> list[str]:
     return []
 
 
+SEND_TOOLS = ["send-email", "send-batch-emails"]
+
+
+class Recipients(BaseModel):
+    # The address fields of one email in a send tool's input. The other fields aren't checked here.
+    to: list[str]
+    cc: list[str] = []
+    bcc: list[str] = []
+
+
+class BatchRecipients(BaseModel):
+    emails: list[Recipients]
+
+
+class ToolCall(BaseModel):
+    # What a Claude Code PreToolUse hook sends on standard input. The other fields aren't used.
+    tool_name: str
+    tool_input: dict[str, object]
+
+
+def short_tool_name(tool_name: str) -> str:
+    # Claude Code names an MCP tool like mcp__resend__send-email. The tool's own name is after the last "__".
+    parts = tool_name.split("__")
+    return parts[len(parts) - 1]
+
+
+def check_tool_call(text: str) -> list[str]:
+    # Guard 3: a send tool call from Claude Code may reach only addresses the recipient rule allows.
+    try:
+        call = ToolCall.model_validate(json.loads(text))
+    except json.JSONDecodeError:
+        return ["The hook's input is not JSON, so the tool call is blocked."]
+    except ValidationError:
+        return ["The hook's input is not a tool call, so it is blocked."]
+    name = short_tool_name(call.tool_name)
+    if name not in SEND_TOOLS:
+        return []
+    emails: list[Recipients] = []
+    try:
+        if name == "send-email":
+            emails = [Recipients.model_validate(call.tool_input)]
+        else:
+            emails = BatchRecipients.model_validate(call.tool_input).emails
+    except ValidationError:
+        return [call.tool_name + " is blocked: its to, cc and bcc must each be a list of addresses."]
+    refusals: list[str] = []
+    for email in emails:
+        for address in email.to + email.cc + email.bcc:
+            refusals = refusals + check_recipient(address)
+    return refusals
+
+
 def refuse_unsafe(url: str, to: str) -> None:
     # Both guards run inside every send, so no caller can skip them.
     refusals = check_address(url) + check_recipient(to)
