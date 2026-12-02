@@ -1,0 +1,2 @@
+# The sending code needs approval from its code owner before it merges.
+src/maillab/mailer.py @PROCARMA-DCI
