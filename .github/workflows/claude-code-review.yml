@@ -31,11 +31,19 @@ jobs:
             Review this pull request against REVIEW.md. Its rules come from AGENTS.md; read both first.
 
             1. Go through REVIEW.md in order: Part 1 (what no test can catch) first, then Part 2.
-            2. For each item the diff breaks, leave an inline comment on the line, saying which item and why.
-            3. Then post one comment on the pull request (`gh pr comment`) that lists every item in REVIEW.md
-               with one of: pass, fail, or "can't tell from the diff" (for example, whether a new test was
-               shown failing before its code existed). Put the fails first.
-            4. Check the numbers yourself: compare the file list with the description, and the test count in
+            2. Give every item exactly one answer, and list it only once:
+               - fail: the diff breaks it.
+               - pass: the diff touches what the item is about, and you checked it. Say in a few words what you checked.
+               - doesn't apply: the diff doesn't touch what the item is about. For example, "only `commands` prints"
+                 doesn't apply when no Python changed. Never write pass for these.
+               - can't tell from the diff: the diff touches it, but the answer isn't in the pull request
+                 (for example, whether a new test was shown failing before its code existed). Say what you'd need to see.
+            3. For each Part 2 rule the diff touches, find the test in `test_maillab.py` that checks it and name it.
+               If the code for that rule changed and no test checks it, that's a fail. Green checks alone are not a pass.
+            4. For each fail, leave an inline comment on the line, saying which item and why.
+            5. Then post one comment on the pull request (`gh pr comment`) with four lists in this order:
+               fail, can't tell from the diff, pass, doesn't apply. Keep "doesn't apply" to one short line per item.
+            6. Check the numbers yourself: compare the file list with the description, and the test count in
                the evidence with the last merged pull request's count plus tests added minus tests removed.
 
             Don't change any files and don't merge. Only comment.
