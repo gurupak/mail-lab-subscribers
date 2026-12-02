@@ -1,6 +1,6 @@
 [project]
 name = "mail-lab-subscribers"
-version = "1.0.0"
+version = "1.0.1"
 description = "Command-line tool for the PROCARMA Club newsletter: reads subscribers, checks an issue, sends it to a practice mail server."
 readme = "README.md"
 authors = [
