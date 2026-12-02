@@ -425,7 +425,13 @@ def run_send_one(options: Options, url: str, key: str) -> None:
 
 def run_guard() -> None:
     # A Claude Code hook: the tool call comes on standard input, and exit 2 blocks it.
-    refusals = check_tool_call(sys.stdin.read())
+    try:
+        # Read bytes and decode them strictly, so the answer is the same under every locale.
+        text = sys.stdin.buffer.read().decode("utf-8")
+    except UnicodeDecodeError:
+        print("The hook's input is not text, so the tool call is blocked.", file=sys.stderr)
+        sys.exit(2)
+    refusals = check_tool_call(text)
     for refusal in refusals:
         print(refusal, file=sys.stderr)
     if len(refusals) > 0:

@@ -1366,3 +1366,12 @@ def test_guard_blocks_a_batch_whose_emails_is_not_a_list() -> None:
     assert result.returncode == 2
     assert len(result.stderr.splitlines()) == 1
     assert "Traceback" not in result.stderr
+
+
+def test_guard_blocks_input_that_is_not_text() -> None:
+    # data/binary.csv holds bytes that are not text.
+    with open("data/binary.csv") as file:
+        result = subprocess.run(["uv", "run", "maillab", "guard"], stdin=file, capture_output=True, text=True)
+    assert result.returncode == 2
+    assert result.stderr.splitlines() == ["The hook's input is not text, so the tool call is blocked."]
+    assert result.stdout == ""
