@@ -16,6 +16,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - The checks must pass before a merge. The `checks` workflow runs them on every pull request, and main is protected so nothing merges without them.
 - Before merging, compare the pull request's file list with its description. Every changed file is named, and every number is checked.
 - Before merging, check that the test count in the evidence equals the last merged count plus the tests the diff adds, minus the tests it removes.
+- Undo a bad merge with a revert pull request, then add the test that would have caught it.
 - Never read today's date inside the logic. Pass the run date in. Only the command line may read today's date.
 - The key and the address come from the environment. Sending works only against localhost.
 - Guards go inside the function that does the risky thing, not only in the command.
