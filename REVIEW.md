@@ -17,6 +17,7 @@ The `checks` workflow runs `uv run pytest`, `uv run pyright` and `uv run maillab
 - [ ] The evidence is the real output of `uv run pytest`, `uv run pyright` and `uv run maillab check`, pasted into the template. Not typed by hand or copied from an older run. It should match the `checks` run on this pull request.
 - [ ] The change is on its own branch and arrives as a pull request. Each step was committed and pushed.
 - [ ] If AGENTS.md changed, the user decided the new rule.
+- [ ] Everything uses uv: adding packages, running code and tests. A new package shows in both `pyproject.toml` and `uv.lock`.
 
 ### How the tests were made
 
@@ -25,6 +26,7 @@ The `checks` workflow runs `uv run pytest`, `uv run pyright` and `uv run maillab
 - [ ] Every new test was shown failing before its code existed. A test that passed straight away proves nothing.
 - [ ] One pytest test per behavior, in `test_maillab.py`, named for the behavior it checks, with `assert` lines that call our functions.
 - [ ] No code for a case that has no test. Every new `if` and `except` path is reached by a test.
+- [ ] If a test needed a new piece, the user was asked before its code was written.
 - [ ] A test for a limit checks that the limit is reached, not only never passed.
 - [ ] No tests for what pyright already catches, like passing text where a hint says `date`.
 - [ ] Every rule in `docs/email-rules.md` that the change touches has its own tests. Where a rule was vague, the user said what it means; the code doesn't guess.
@@ -74,6 +76,8 @@ The `checks` workflow runs `uv run pytest`, `uv run pyright` and `uv run maillab
   ```bash
   grep -rnoE "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]+" src data docs issues test_maillab.py README.md pyproject.toml | grep -viE "@(example\.com|resend\.dev)$"
   ```
+
+- [ ] An address outside @example.com is allowed only in bad data that a test expects to be rejected, and the test says it's there on purpose.
 
 ### Types and learning
 
