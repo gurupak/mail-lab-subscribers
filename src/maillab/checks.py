@@ -41,9 +41,13 @@ def check_greeting(issue: Issue) -> list[str]:
 def check_link(issue: Issue) -> list[str]:
     if len(issue.links) == 0:
         return ["link is missing"]
+    problems: list[str] = []
     if len(issue.links) > 1:
-        return ["more than one link"]
-    return []
+        problems.append("more than one link")
+    for link in issue.links:
+        if not link.startswith("https://"):
+            problems.append("link is not https")
+    return problems
 
 
 def check_footer(issue: Issue) -> list[str]:
