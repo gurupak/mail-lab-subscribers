@@ -427,6 +427,177 @@ def test_banned_word_at_the_end_of_an_issue_without_a_footer_is_a_problem() -> N
     assert maillab.check_issue(maillab.Issue(text)) == ["footer is missing", 'uses "100%"']
 
 
+def test_link_in_the_unsubscribe_line_does_not_count() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · [Manage](https://procarma.example/prefs) · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == []
+
+
+def test_link_in_the_reason_line_does_not_count() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA [waitlist](https://procarma.example/waitlist)\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == []
+
+
+def test_link_only_in_the_footer_is_link_missing() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · [Manage](https://procarma.example/prefs) · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["link is missing"]
+
+
+def test_same_url_second_link_and_a_footer_link_are_allowed() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Ready to start now? [Pick your teas](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · [Manage](https://procarma.example/prefs) · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == []
+
+
+def test_different_second_link_is_still_too_many_with_a_footer_link() -> None:
+    # Guards the limit: leaving the footer link out must not let a second body URL through.
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Ready to start now? [See this month's teas](https://procarma.example/teas)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · [Manage](https://procarma.example/prefs) · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["more than one link"]
+
+
+def test_link_on_the_sign_off_line_counts() -> None:
+    # Guards the edge: the line just above the footer is body text, so its link counts.
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team · [Our story](https://procarma.example/story)\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["more than one link"]
+
+
+def test_link_in_a_broken_footer_counts() -> None:
+    # The reason line is wrong, so there is no footer: its last two lines are body text and their links count.
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You joined the waitlist.\n"
+        + "PROCARMA, {{company_address}} · [Manage](https://procarma.example/prefs) · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["more than one link", "footer is missing"]
+
+
+def test_http_link_in_the_footer_is_not_https() -> None:
+    # A footer link doesn't count toward the number of links, but it must still be https.
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · [Manage](http://procarma.example/prefs) · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["link is not https"]
+
+
+def test_link_above_the_greeting_counts() -> None:
+    # Guards the edge: only footer links are left out. A link above the greeting is a second URL.
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "[View in browser](https://procarma.example/web)\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["more than one link"]
+
+
 def test_no_greeting_and_no_footer_are_two_problems() -> None:
     text = (
         "Subject: PROCARMA Club opens Monday\n"
