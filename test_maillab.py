@@ -411,6 +411,22 @@ def test_banned_word_only_in_the_footer_is_not_a_problem() -> None:
     assert maillab.check_issue(maillab.Issue(text)) == []
 
 
+def test_banned_word_at_the_end_of_an_issue_without_a_footer_is_a_problem() -> None:
+    # With no footer to skip, the last two lines are body text and are checked.
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team, 100% tea people\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["footer is missing", 'uses "100%"']
+
+
 def test_no_greeting_and_no_footer_are_two_problems() -> None:
     text = (
         "Subject: PROCARMA Club opens Monday\n"
