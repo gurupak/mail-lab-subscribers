@@ -39,13 +39,14 @@ def check_greeting(issue: Issue) -> list[str]:
 
 
 def check_link(issue: Issue) -> list[str]:
-    if len(issue.links) == 0:
+    # Links in a valid footer don't count toward the number of links, but every link must be https.
+    if len(issue.main_links) == 0:
         return ["link is missing"]
     problems: list[str] = []
     # One main link. A second link is allowed only when it uses the same URL as the main link.
-    if len(issue.links) > 2:
+    if len(issue.main_links) > 2:
         problems.append("more than one link")
-    elif len(issue.links) == 2 and issue.links[0] != issue.links[1]:
+    elif len(issue.main_links) == 2 and issue.main_links[0] != issue.main_links[1]:
         problems.append("more than one link")
     for link in issue.links:
         if not link.startswith("https://"):
@@ -54,12 +55,7 @@ def check_link(issue: Issue) -> list[str]:
 
 
 def check_footer(issue: Issue) -> list[str]:
-    lines = issue.body.strip().splitlines()
-    if len(lines) < 2:
-        return ["footer is missing"]
-    reason = lines[len(lines) - 2]
-    unsubscribe = lines[len(lines) - 1]
-    if reason.startswith("You're getting this because") and "Unsubscribe: {{unsubscribe_url}}" in unsubscribe:
+    if issue.has_footer:
         return []
     return ["footer is missing"]
 
