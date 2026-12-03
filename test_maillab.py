@@ -213,6 +213,220 @@ def test_two_http_links_are_three_problems() -> None:
     assert maillab.check_issue(maillab.Issue(text)) == ["more than one link", "link is not https", "link is not https"]
 
 
+def test_second_link_with_the_same_url_is_allowed() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Ready to start now? [Pick your teas](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == []
+
+
+def test_two_https_links_with_different_urls_are_more_than_one_link() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Ready to start now? [See this month's teas](https://procarma.example/teas)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["more than one link"]
+
+
+def test_three_links_with_the_same_url_are_more_than_one_link() -> None:
+    # Two links with the same URL is the limit; a third one goes past it.
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Ready to start now? [Pick your teas](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Still deciding? [Read about the box](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["more than one link"]
+
+
+def test_two_http_links_with_the_same_url_are_two_problems() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](http://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Ready to start now? [Pick your teas](http://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["link is not https", "link is not https"]
+
+
+def test_guaranteed_in_the_body_is_a_problem() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "Guaranteed results with every box.\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ['uses "guaranteed"']
+
+
+def test_banned_word_in_capitals_in_the_subject_is_a_problem() -> None:
+    text = (
+        "Subject: GUARANTEED tea every Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ['uses "guaranteed"']
+
+
+def test_risk_free_in_the_preview_is_a_problem() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Try your first month risk-free.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ['uses "risk-free"']
+
+
+def test_100_percent_in_the_body_is_a_problem() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "Loved by 100% of stores.\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ['uses "100%"']
+
+
+def test_each_banned_word_is_one_problem() -> None:
+    # "guaranteed" is used twice but reported once.
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "Guaranteed flavour, guaranteed freshness, 100% risk-free.\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you joined the PROCARMA waitlist.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ['uses "guaranteed"', 'uses "risk-free"', 'uses "100%"']
+
+
+def test_banned_word_only_in_the_footer_is_not_a_problem() -> None:
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team\n"
+        + "\n"
+        + "You're getting this because you asked for 100% of our news.\n"
+        + "PROCARMA, {{company_address}} · Unsubscribe: {{unsubscribe_url}}\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == []
+
+
+def test_banned_word_at_the_end_of_an_issue_without_a_footer_is_a_problem() -> None:
+    # With no footer to skip, the last two lines are body text and are checked.
+    text = (
+        "Subject: PROCARMA Club opens Monday\n"
+        + "Preview: Your monthly tea box, chosen by our blenders.\n"
+        + "\n"
+        + "Hi {{first_name}},\n"
+        + "\n"
+        + "[Join PROCARMA Club](https://procarma.example/procarma-club)\n"
+        + "\n"
+        + "Steep well,\n"
+        + "The PROCARMA team, 100% tea people\n"
+    )
+    assert maillab.check_issue(maillab.Issue(text)) == ["footer is missing", 'uses "100%"']
+
+
 def test_no_greeting_and_no_footer_are_two_problems() -> None:
     text = (
         "Subject: PROCARMA Club opens Monday\n"

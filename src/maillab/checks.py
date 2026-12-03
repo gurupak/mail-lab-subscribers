@@ -42,7 +42,10 @@ def check_link(issue: Issue) -> list[str]:
     if len(issue.links) == 0:
         return ["link is missing"]
     problems: list[str] = []
-    if len(issue.links) > 1:
+    # One main link. A second link is allowed only when it uses the same URL as the main link.
+    if len(issue.links) > 2:
+        problems.append("more than one link")
+    elif len(issue.links) == 2 and issue.links[0] != issue.links[1]:
         problems.append("more than one link")
     for link in issue.links:
         if not link.startswith("https://"):
@@ -61,6 +64,29 @@ def check_footer(issue: Issue) -> list[str]:
     return ["footer is missing"]
 
 
+BANNED_WORDS = ["guaranteed", "risk-free", "100%"]
+
+
+def check_banned_words(issue: Issue) -> list[str]:
+    # Looks in the subject, the preview and the body, in any letter case.
+    # The footer's last two lines are not checked. Without a footer, the whole body is checked.
+    lines = issue.body.strip().splitlines()
+    end = len(lines)
+    if len(check_footer(issue)) == 0:
+        end = end - 2
+    text = (issue.subject or "").lower() + "\n" + (issue.preview or "").lower() + "\n"
+    number = 0
+    for line in lines:
+        number = number + 1
+        if number <= end:
+            text = text + line.lower() + "\n"
+    problems: list[str] = []
+    for word in BANNED_WORDS:
+        if word in text:
+            problems.append('uses "' + word + '"')
+    return problems
+
+
 def check_issue(issue: Issue) -> list[str]:
     return (
         check_subject(issue)
@@ -69,4 +95,5 @@ def check_issue(issue: Issue) -> list[str]:
         + check_greeting(issue)
         + check_link(issue)
         + check_footer(issue)
+        + check_banned_words(issue)
     )
